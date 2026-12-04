@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "version": "1.0.0",
+  "scopes": {
+    "docs": {
+      "description": "Padrões de engenharia ARQ, SEC e COD",
+      "paths": ["docs/standards"],
+      "onConflict": "skip",
+      "claude": "claude/docs.md"
+    },
+    "agents": {
+      "description": "Subagentes do fluxo de tickets",
+      "paths": [".claude/agents"],
+      "requires": ["docs"]
+    },
+    "commands": {
+      "description": "Comando /zn-ticket",
+      "paths": [".claude/commands/zn-ticket.md"],
+      "requires": ["agents"],
+      "claude": "claude/commands.md"
+    },
+    "claude-md": {
+      "description": "Bloco delimitado no CLAUDE.md",
+      "type": "claude-block"
+    }
+  }
+}
