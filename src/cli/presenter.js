@@ -1,17 +1,18 @@
-// Porta de apresentação em texto simples. Dados vão para o stdout; o resto, para o stderr.
+// Porta de apresentação em texto simples, sem cor nem desenho. Dados vão para o stdout;
+// o resto, para o stderr.
 import { CancelledError } from '../domain/errors.js';
 import { ACTIONS, STATES, changesProject, writesToProject } from '../domain/plan.js';
 import { sanitizeText } from '../domain/text.js';
 import { diffContents } from '../infra/diff.js';
 
-const CHOICES = { k: 'skip', n: 'new', b: 'backup' };
+const CHOICES = { n: 'new', b: 'backup' };
 
-const table = (rows) => {
+export const table = (rows) => {
   const widths = rows[0].map((_, column) => Math.max(...rows.map((row) => row[column].length)));
   return rows.map((row) => row.map((cell, i) => cell.padEnd(widths[i])).join('  ').trimEnd()).join('\n');
 };
 
-export function createPresenter({ stdout, stderr, ask, json = false, gitOptions }) {
+export function createPlainPresenter({ stdout, stderr, ask, json = false, gitOptions }) {
   const out = (text) => stdout.write(`${text}\n`);
   const log = (text) => stderr.write(`${text}\n`);
   const warnings = [];
@@ -27,24 +28,56 @@ export function createPresenter({ stdout, stderr, ask, json = false, gitOptions 
     else log(table(items.map((item) => [`  ${item.scope}`, item.state, item.action, sanitizeText(item.path)])));
   };
 
+  const askConflict = async (item, question) => {
+    for (;;) {
+      const answer = await answerTo(question);
+      if (answer === '') return 'skip';
+      if (answer === 'k') return 'skip';
+      if (Object.hasOwn(CHOICES, answer)) return CHOICES[answer];
+      if (answer === 'd') {
+        const current = item.kind === 'block' ? item.block : item.current;
+        log(await diffContents(item.path, current, item.content, gitOptions));
+      }
+    }
+  };
+
   return {
     out,
     log,
-    warn(message) {
+    answerTo,
+    askConflict,
+    warn(message, shown = `aviso: ${message}`) {
       warnings.push(message);
-      log(`aviso: ${message}`);
+      log(shown);
+    },
+
+    banner() {},
+    startProgress: () => null,
+    reviewConflicts: async () => 'resolve',
+
+    /** Sem desenho nem leitura de teclas: nomes ou números em uma linha. */
+    async selectScopes({ manifest }) {
+      const scopes = [...manifest.scopes.values()];
+      log(table(scopes.map((scope, index) => [`  ${index + 1}`, scope.name, scope.description.replace(/\s+/g, ' ')])));
+      for (;;) {
+        const answer = await answerTo('scopes (nomes ou números separados por espaço; vazio cancela): ');
+        if (answer === '') throw new CancelledError('cancelado: nada foi alterado');
+        const names = answer.split(/[\s,]+/).map((item) => scopes[Number(item) - 1]?.name ?? item);
+        if (names.every((name) => manifest.scopes.has(name))) return [...new Set(names)];
+        log('scope inexistente');
+      }
     },
 
     showPlan(kit, items) {
       if (json) return;
-      log('plano · nada foi alterado ainda');
-      log(`kit ${kit.version} · commit ${kit.commit} · ${sanitizeText(kit.source)}`);
+      log('plano - nada foi alterado ainda');
+      log(`kit ${kit.version} - commit ${kit.commit} - ${sanitizeText(kit.source)}`);
       const dependencies = kit.resolved.filter((name) => !kit.requested.includes(name));
       if (dependencies.length > 0) log(`adicionados por dependência: ${dependencies.join(', ')}`);
       if (kit.previous) {
         const versions = Object.entries(kit.previous).map(([name, previous]) => {
           const next = kit.dropped.includes(name) ? 'retirado do kit' : kit.version;
-          return `  ${name}: ${sanitizeText(previous ?? 'não instalado')} → ${next}`;
+          return `  ${name}: ${sanitizeText(previous ?? 'não instalado')} -> ${next}`;
         });
         log(['versões', ...versions].join('\n'));
       }
@@ -52,16 +85,8 @@ export function createPresenter({ stdout, stderr, ask, json = false, gitOptions 
     },
 
     async resolveConflict(item) {
-      log(`\nconflito · ${item.scope}\n${sanitizeText(item.path)} existe e não é do zhinan`);
-      for (;;) {
-        const answer = await answerTo('[k] manter o seu (padrão)  [d] ver diff  [n] salvar o do kit em .zhinan/incoming  [b] substituir, com backup: ');
-        if (answer === '') return 'skip';
-        if (Object.hasOwn(CHOICES, answer)) return CHOICES[answer];
-        if (answer === 'd') {
-          const current = item.kind === 'block' ? item.block : item.current;
-          log(await diffContents(item.path, current, item.content, gitOptions));
-        }
-      }
+      log(`\nconflito - ${item.scope}\n${sanitizeText(item.path)} existe e não é do zhinan`);
+      return askConflict(item, '[k] manter o seu (padrão)  [d] ver diff  [n] salvar o do kit em .zhinan/incoming  [b] substituir, com backup: ');
     },
 
     async confirm(items) {
@@ -95,7 +120,7 @@ export function createPresenter({ stdout, stderr, ask, json = false, gitOptions 
         return;
       }
       if (status === 'plan') return;
-      log(`\n${verb} · kit ${kit.version} · commit ${kit.commit}`);
+      log(`\n${verb} - kit ${kit.version} - commit ${kit.commit}`);
       for (const scope of new Set([...kit.resolved, ...items.map((item) => item.scope)])) {
         const own = items.filter((item) => item.scope === scope);
         const written = own.filter((item) => writesToProject(item.action)).length;
@@ -118,7 +143,7 @@ export function createPresenter({ stdout, stderr, ask, json = false, gitOptions 
     },
 
     showList(kit) {
-      log(`kit ${kit.version} · commit ${kit.commit}`);
+      log(`kit ${kit.version} - commit ${kit.commit}`);
       const rows = [...kit.manifest.scopes.values()].map((scope) => [
         scope.name,
         scope.requires.length > 0 ? `requer ${scope.requires.join(', ')}` : '-',
@@ -128,7 +153,7 @@ export function createPresenter({ stdout, stderr, ask, json = false, gitOptions 
     },
 
     showRemovalPlan(scopes, requested, items) {
-      log('plano · nada foi alterado ainda');
+      log('plano - nada foi alterado ainda');
       log(`remover: ${scopes.join(', ')}`);
       const dependents = scopes.filter((name) => name !== requested);
       if (dependents.length > 0) log(`incluídos por --cascade: ${dependents.join(', ')}`);
@@ -155,8 +180,8 @@ export function createPresenter({ stdout, stderr, ask, json = false, gitOptions 
         return;
       }
       for (const { scope, path, against, notes, text } of entries) {
-        const detail = [`comparado com ${sanitizeText(against)}`, ...notes].join(' · ');
-        out(`### ${scope} · ${sanitizeText(path)} (${detail})`);
+        const detail = [`comparado com ${sanitizeText(against)}`, ...notes].join(', ');
+        out(`### ${scope} ${sanitizeText(path)} (${detail})`);
         out(text.trimEnd());
       }
     },

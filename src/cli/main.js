@@ -10,20 +10,23 @@ import { composeFragments } from '../domain/claude-block.js';
 import { UsageError, ZhinanError } from '../domain/errors.js';
 import { CONFLICT_FLAGS } from '../domain/plan.js';
 import { redactCredentials, sanitizeText } from '../domain/text.js';
-import { createPresenter } from './presenter.js';
+import { bannerLines } from './banner.js';
+import { createUi, themes } from './ui.js';
 
 export const USAGE = `uso: zhinan <comando>
 
   list    --source <repo> --ref <tag|commit>
   claude  [scope...] --source <repo> --ref <tag|commit>
-  install <scope...> --source <repo> --ref <tag|commit>
+  install [scope...] --source <repo> --ref <tag|commit>
           [--plan] [--yes] [--on-conflict=${CONFLICT_FLAGS.join('|')}] [--allow-dirty] [--json]
   update  [scope...] --ref <tag|commit> [--source <repo>]
           [mesmas opções de install]
   diff    [scope] [--ref <tag|commit>] [--source <repo>]
   remove  <scope> [--cascade] [--plan] [--yes]
   status
-  doctor`;
+  doctor
+
+  --plain  em qualquer comando: texto simples, sem cor, desenho ou animação`;
 
 const SOURCE_OPTIONS = { source: { type: 'string' }, ref: { type: 'string' } };
 const INSTALL_OPTIONS = {
@@ -83,7 +86,7 @@ function changeOptions(values, positionals, io) {
     yes: Boolean(values.yes),
     allowDirty: Boolean(values['allow-dirty']),
     interactive,
-    ui: createPresenter({ ...io, json: values.json }),
+    ui: createUi({ ...io, json: values.json, canRemove: Object.hasOwn(COMMANDS, 'remove') }),
     gitOptions: io.gitOptions,
     now: io.now?.(),
     beforeWrite: io.beforeWrite,
@@ -94,7 +97,7 @@ const COMMANDS = {
   async list(args, io) {
     const { values } = parse(args, SOURCE_OPTIONS, { positionals: false });
     const kit = await loadKit({ ...requireSource(values), cwd: io.cwd, gitOptions: io.gitOptions });
-    createPresenter(io).showList(kit);
+    createUi(io).showList(kit);
   },
 
   async claude(args, io) {
@@ -104,7 +107,7 @@ const COMMANDS = {
       { requested: positionals.length > 0 ? positionals : null },
     );
     const snippet = composeFragments(kit.resolved.map((name) => kit.fragments.get(name)));
-    const presenter = createPresenter(io);
+    const presenter = createUi(io);
     if (snippet) presenter.out(snippet);
     else presenter.log('nenhum dos scopes tem trecho para o CLAUDE.md');
   },
@@ -112,8 +115,11 @@ const COMMANDS = {
   async install(args, io) {
     const { values, positionals } = parse(args, INSTALL_OPTIONS);
     const source = requireSource(values);
-    if (positionals.length === 0) throw new UsageError('informe ao menos um scope; veja `zhinan list`');
+    if (positionals.length === 0 && (!io.interactive || values.json)) {
+      throw new UsageError('informe ao menos um scope; veja `zhinan list`');
+    }
     const options = changeOptions(values, positionals, io);
+    options.ui.banner();
     options.ui.showResult(await install({ ...source, ...options }));
   },
 
@@ -128,14 +134,14 @@ const COMMANDS = {
     const { values, positionals } = parse(args, SOURCE_OPTIONS);
     if (positionals.length > 1) throw new UsageError('diff aceita no máximo um scope');
     const entries = await diff({ ...values, root: io.cwd, scopes: positionals, gitOptions: io.gitOptions });
-    createPresenter(io).showDiff(entries);
+    createUi(io).showDiff(entries);
   },
 
   async remove(args, io) {
     const { values, positionals } = parse(args, REMOVE_OPTIONS);
     if (positionals.length !== 1) throw new UsageError('informe um scope para remover');
     const interactive = interactiveFor(values, io);
-    const ui = createPresenter(io);
+    const ui = createUi(io);
     ui.showRemovalResult(
       await remove({
         root: io.cwd,
@@ -153,21 +159,32 @@ const COMMANDS = {
 
   async status(args, io) {
     parse(args, {}, { positionals: false });
-    createPresenter(io).showStatus(await status(io.cwd));
+    createUi(io).showStatus(await status(io.cwd));
   },
 
   async doctor(args, io) {
     parse(args, {}, { positionals: false });
     const report = await doctor({ cwd: io.cwd, env: io.env });
-    createPresenter(io).showDoctor(report);
+    createUi(io).showDoctor(report);
     return report.healthy ? 0 : 1;
   },
 };
 
+/** Abertura: banner e uso. */
+function showOpening(io) {
+  const { data } = themes(io);
+  io.stdout.write(`${bannerLines(data).join('\n')}\n\n${USAGE}\n`);
+}
+
 /** Borda da CLI: traduz argumentos, erros e códigos de saída (ARQ-004, SEC-025). */
-export async function run(argv, io) {
-  const [command, ...args] = argv;
-  if (command === undefined || command === '--help' || command === '-h') {
+export async function run(argv, context) {
+  const io = { ...context, plain: argv.includes('--plain') };
+  const [command, ...args] = argv.filter((arg) => arg !== '--plain');
+  if (command === undefined) {
+    showOpening(io);
+    return 0;
+  }
+  if (command === '--help' || command === '-h') {
     io.stdout.write(`${USAGE}\n`);
     return 0;
   }
@@ -176,7 +193,9 @@ export async function run(argv, io) {
     return (await COMMANDS[command](args, io)) ?? 0;
   } catch (error) {
     const prefix = error instanceof ZhinanError ? 'erro' : 'erro inesperado';
-    io.stderr.write(`${prefix}: ${redactCredentials(sanitizeText(error.message))}\n`);
+    const { glyphs, paint, style } = themes(io).err;
+    const mark = style.rich ? `${paint('red', glyphs.error)} ` : '';
+    io.stderr.write(`${mark}${prefix}: ${redactCredentials(sanitizeText(error.message))}\n`);
     if (error instanceof UsageError) io.stderr.write(`\n${USAGE}\n`);
     return 1;
   }

@@ -49,7 +49,7 @@ export function loadKit({ source, ref, cwd, gitOptions }, { requested = null, wi
     const raw = await reader.readFile(MANIFEST_PATH);
     if (raw === null) throw new ManifestError(`${MANIFEST_PATH} não encontrado nesta versão do kit`);
     const manifest = parseManifest(raw.toString('utf8'));
-    const wanted = typeof requested === 'function' ? requested(manifest) : requested;
+    const wanted = typeof requested === 'function' ? await requested(manifest) : requested;
     const resolved = resolveScopes(manifest.scopes, wanted ?? [...manifest.scopes.keys()]);
 
     const fragments = new Map();

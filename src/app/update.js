@@ -5,8 +5,8 @@ import { hashOf } from '../domain/hash.js';
 import { serializeLock } from '../domain/lock.js';
 import { CLAUDE_SCOPE } from '../domain/manifest.js';
 import { STATES, classifyRemoval, findRetired } from '../domain/plan.js';
-import { applyChanges } from '../infra/apply.js';
 import { readLock, readOptional } from '../infra/destination.js';
+import { applyWithProgress } from './apply.js';
 import { staleIncoming } from './incoming.js';
 import { checkWorkingTree, planBlock, planFiles, resolveConflicts, toWrites } from './install.js';
 import { loadKit } from './kit.js';
@@ -122,12 +122,12 @@ export async function update(options) {
   ui.showPlan(kit, [...planned, ...retired]);
   if (planOnly) return { verb: 'atualizado', status: 'plan', kit, items: [...planned, ...retired], backupDir: null, snippet: null };
 
-  const resolved = await resolveConflicts(planned, options);
+  const { items: resolved, confirmed } = await resolveConflicts(planned, options);
   const items = [...resolved, ...retired];
-  if (!yes && !(await ui.confirm(items))) throw new CancelledError('cancelado: nada foi alterado');
+  if (!confirmed && !(await ui.confirm(items))) throw new CancelledError('cancelado: nada foi alterado');
 
   const writes = [...toWrites(items), ...(await staleIncoming(root, resolved, retired.map((item) => item.path)))];
   const lockContent = Buffer.from(serializeLock(updatedLock(lock, kit, resolved, retired, dropped)));
-  const { backupDir } = await applyChanges(root, { writes, lock: lockContent }, { now, beforeWrite });
+  const { backupDir } = await applyWithProgress(root, { writes, lock: lockContent }, { ui, items, now, beforeWrite });
   return { verb: 'atualizado', status: 'applied', kit, items, backupDir, snippet: null };
 }

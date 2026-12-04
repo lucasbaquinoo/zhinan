@@ -20,7 +20,7 @@ test('update: arquivos intactos são atualizados e o lock registra a nova versã
   assert.equal(result.code, 0, result.stderr);
   assert.equal(kit.read(README), '# Padrões v2\n');
   assert.match(kit.read(AGENT), /v2/);
-  assert.match(result.stderr, /docs: 1\.0\.0 → 2\.0\.0/);
+  assert.match(result.stderr, /docs: 1\.0\.0 -> 2\.0\.0/);
   assert.ok(result.stderr.includes(kit.repo.dir), 'o plano exibe a fonte');
   for (const name of ['docs', 'agents']) {
     assert.deepEqual([kit.lock().scopes[name].version, kit.lock().scopes[name].commit], ['2.0.0', commit]);
@@ -74,7 +74,7 @@ test('update: dependência nova entra no plano e é instalada', async (t) => {
 
   assert.equal(result.code, 0, result.stderr);
   assert.match(result.stderr, /adicionados por dependência: .*extra/);
-  assert.match(result.stderr, /extra: não instalado → 2\.0\.0/);
+  assert.match(result.stderr, /extra: não instalado -> 2\.0\.0/);
   assert.equal(kit.read('docs/extra/novo.md'), 'novo\n');
   assert.equal(kit.lock().scopes.extra.version, '2.0.0');
 });
@@ -235,7 +235,7 @@ test('update: scope retirado do kit tem os arquivos intactos removidos e sai do 
   const result = await kit.update(['--yes']);
 
   assert.equal(result.code, 0, result.stderr);
-  assert.match(result.stderr, /commands: 1\.0\.0 → retirado do kit/);
+  assert.match(result.stderr, /commands: 1\.0\.0 -> retirado do kit/);
   assert.equal(kit.read('.claude/commands/zn-ticket.md'), undefined);
   assert.equal(kit.lock().scopes.commands, undefined);
   assert.doesNotMatch(kit.read('CLAUDE.md'), /Fluxo/);

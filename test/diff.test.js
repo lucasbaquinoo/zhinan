@@ -68,8 +68,8 @@ test('diff --ref: compara com a versão pedida, incluindo arquivos novos e retir
 
   assert.equal(result.code, 0, result.stderr);
   assert.match(result.stdout, /^\+# Padrões v2$/m);
-  assert.match(result.stdout, /codigo\.md \(comparado com versão v2 · retirado do kit nesta versão\)/);
-  assert.match(result.stdout, /novo\.md \(comparado com versão v2 · ausente no projeto\)/);
+  assert.match(result.stdout, /codigo\.md \(comparado com versão v2, retirado do kit nesta versão\)/);
+  assert.match(result.stdout, /novo\.md \(comparado com versão v2, ausente no projeto\)/);
   assert.deepEqual(kit.snapshot(), before);
 
   const same = await diff(kit, '--ref', 'v1');
