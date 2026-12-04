@@ -1,0 +1,270 @@
+# Spec Delta
+
+## Purpose
+
+Permite instalar em outros projetos, por scopes, o conteúdo versionado de um kit de engenharia hospedado em git, sem destruir arquivos locais nem confiar cegamente na fonte.
+
+## ADDED Requirements
+
+### Requirement: Fonte e versão explícitas
+Os comandos que leem o kit SHALL obtê-lo do repositório em `--source`, na versão em `--ref`. Ambos MUST ser obrigatórios, e `--ref` MUST ser o nome de uma tag ou o hash completo de um commit.
+
+#### Scenario: Instalação a partir de uma tag
+- **WHEN** o usuário instala com uma fonte válida e uma tag existente
+- **THEN** os arquivos correspondem ao conteúdo daquela tag
+- **AND** a saída informa a versão do kit e o commit resolvido
+
+#### Scenario: Instalação a partir de um commit
+- **WHEN** `--ref` é o hash completo de um commit existente
+- **THEN** os arquivos correspondem ao conteúdo daquele commit
+
+#### Scenario: Parâmetro ausente
+- **WHEN** `--source` ou `--ref` não é informado
+- **THEN** a CLI termina com erro que indica o parâmetro e não grava nada
+
+#### Scenario: Referência a uma branch
+- **WHEN** `--ref` é o nome de uma branch que não é também uma tag
+- **THEN** a CLI termina com erro e não grava nada
+
+### Requirement: Falhas na obtenção do kit
+Quando o kit não puder ser obtido ou interpretado, a CLI SHALL terminar com código diferente de zero e mensagem sem stack trace, e MUST NOT alterar o destino.
+
+#### Scenario: Fonte inacessível ou sem resposta
+- **WHEN** o repositório não existe, exige autenticação indisponível ou excede o tempo limite
+- **THEN** a CLI termina com erro sem aguardar entrada
+
+#### Scenario: Manifesto ausente ou inválido
+- **WHEN** não há `kit.json`, o `schema` é desconhecido, falta `version` ou algum campo é inválido
+- **THEN** a CLI termina com erro que descreve o problema
+
+#### Scenario: git indisponível
+- **WHEN** o `git` não está instalado
+- **THEN** a CLI termina com erro informando o pré-requisito
+
+### Requirement: Listagem de scopes
+O comando `list` SHALL exibir os scopes do manifesto, com descrição e dependências, sem gravar nada.
+
+#### Scenario: Listar scopes
+- **WHEN** o usuário executa `list` com fonte e versão válidas
+- **THEN** cada scope aparece com sua descrição e dependências
+
+### Requirement: Resolução de scopes e dependências
+O comando `install` SHALL incluir os scopes solicitados e suas dependências diretas e transitivas, processando cada arquivo uma única vez e mantendo os caminhos relativos.
+
+#### Scenario: Dependências transitivas
+- **WHEN** o usuário executa `install commands`, que depende de `agents`, que depende de `docs`
+- **THEN** os três scopes são instalados
+- **AND** a saída indica os adicionados por dependência
+
+#### Scenario: Scope inexistente
+- **WHEN** um scope solicitado não está no manifesto
+- **THEN** a CLI termina com erro, lista os disponíveis e não grava nada
+
+#### Scenario: Nenhum scope informado
+- **WHEN** o usuário executa `install` sem scopes
+- **THEN** a CLI termina com erro de uso
+
+#### Scenario: Dependência circular
+- **WHEN** o manifesto declara dependências em ciclo
+- **THEN** a CLI termina com erro e não grava nada
+
+### Requirement: Plano antes de aplicar
+`install` SHALL listar cada arquivo afetado, com seu estado e ação, antes de qualquer escrita, e MUST aplicar somente após confirmação ou com `--yes`.
+
+#### Scenario: Confirmação recusada
+- **WHEN** o usuário recusa o plano
+- **THEN** nada é alterado
+
+#### Scenario: Somente o plano
+- **WHEN** o usuário usa `--plan`
+- **THEN** o plano é exibido, nada é alterado e nenhuma pergunta é feita
+
+#### Scenario: Sem terminal e sem confirmação
+- **WHEN** não há terminal interativo e não foi usado `--yes` nem `--plan`
+- **THEN** a CLI termina com erro e não grava nada
+
+### Requirement: Estados dos arquivos
+A CLI SHALL classificar cada arquivo como novo, idêntico, gerenciado intacto, gerenciado editado ou estranho. Novos SHALL ser instalados, idênticos mantidos e gerenciados intactos atualizados.
+
+#### Scenario: Gerenciado intacto com conteúdo novo
+- **WHEN** um arquivo instalado não foi editado e o kit tem outra versão dele
+- **THEN** ele é atualizado e a versão anterior vai para o backup
+
+#### Scenario: Idêntico preexistente
+- **WHEN** um arquivo que a CLI não instalou é igual ao do kit
+- **THEN** ele não é regravado e é registrado como preexistente
+
+#### Scenario: Arquivo instalado e depois apagado
+- **WHEN** um arquivo registrado não existe mais no destino
+- **THEN** ele é tratado como novo
+
+### Requirement: Arquivos editados pelo usuário
+Um arquivo gerenciado e editado MUST ser preservado, salvo com `--on-conflict=backup`. Se o kit tiver versão diferente da instalada, ela SHALL ser salva em `.zhinan/incoming/`.
+
+#### Scenario: Edição local e versão nova
+- **WHEN** o usuário editou um arquivo instalado e o kit o alterou
+- **THEN** o arquivo permanece e a versão do kit é salva em `.zhinan/incoming/`
+
+#### Scenario: Edição local sem versão nova
+- **WHEN** o usuário editou o arquivo e o kit não o alterou
+- **THEN** o arquivo permanece e nada é salvo em `incoming`
+
+### Requirement: Conflito com arquivos estranhos
+Arquivo existente, diferente e não instalado pela CLI SHALL passar por uma decisão: manter, ver o diff, salvar a versão do kit em `.zhinan/incoming/` (`new`) ou substituir com backup (`backup`). O padrão MUST ser manter.
+
+#### Scenario: Decisão interativa
+- **WHEN** há conflito em um terminal com política `ask`
+- **THEN** a CLI pergunta por arquivo e, sem escolha explícita, mantém o existente
+
+#### Scenario: Instalar ao lado
+- **WHEN** a decisão é `new`
+- **THEN** o arquivo existente permanece e nenhum arquivo é criado ao lado dele no diretório original
+
+#### Scenario: Substituir com backup
+- **WHEN** a decisão é `backup`
+- **THEN** o original é copiado para `.zhinan/backup/` antes da substituição
+
+### Requirement: Política de conflito
+A política SHALL vir de `--on-conflict`, depois do `onConflict` do scope, depois `ask`. O manifesto MUST aceitar apenas `skip` ou `ask`. Conflito com política `ask` sem terminal MUST encerrar a instalação sem escrita.
+
+#### Scenario: Flag prevalece
+- **WHEN** o scope declara `skip` e o usuário usa `--on-conflict=backup`
+- **THEN** o conflito é resolvido com backup e substituição
+
+#### Scenario: Skip do manifesto em CI
+- **WHEN** não há terminal, o usuário usa `--yes` e o scope em conflito declara `skip`
+- **THEN** o arquivo é mantido e a instalação prossegue
+
+#### Scenario: Conflito sem decisão em CI
+- **WHEN** não há terminal, há conflito com política `ask` e o usuário usa `--yes`
+- **THEN** a CLI termina com erro, lista os conflitos e não grava nada
+
+#### Scenario: Manifesto pede substituição
+- **WHEN** o manifesto declara `onConflict` como `backup` ou `new`
+- **THEN** o manifesto é rejeitado
+
+### Requirement: Lockfile
+Após aplicar, a CLI SHALL registrar em `.zhinan/lock.json` cada scope, sua fonte, referência, commit, versão e dependências, e para cada arquivo o hash e a origem (instalado, preexistente ou mantido).
+
+#### Scenario: Registro da instalação
+- **WHEN** uma instalação termina com sucesso
+- **THEN** o lock descreve os scopes e arquivos, sem credenciais da fonte
+
+#### Scenario: Lock inválido
+- **WHEN** o lock existente está corrompido ou referencia caminho não permitido
+- **THEN** a CLI termina com erro e não grava nada
+
+### Requirement: Aplicação reversível
+Todo arquivo existente que for substituído MUST ter cópia em `.zhinan/backup/<data>/`. Se a aplicação falhar, a CLI SHALL restaurar o estado anterior e não atualizar o lock. `backup/` e `incoming/` SHALL ser ignorados pelo git.
+
+#### Scenario: Falha no meio
+- **WHEN** uma escrita falha após outras já feitas
+- **THEN** arquivos criados são removidos, substituídos são restaurados e o lock permanece como antes
+
+### Requirement: Proteção de alterações não commitadas
+Em um repositório git com alterações não commitadas, `install` MUST recusar a aplicação, salvo com `--allow-dirty`.
+
+#### Scenario: Árvore suja
+- **WHEN** há alterações não commitadas e o usuário não usa `--allow-dirty`
+- **THEN** a CLI avisa e termina com erro sem escrever
+
+#### Scenario: Destino sem git
+- **WHEN** o destino não é um repositório git
+- **THEN** a CLI avisa que não haverá diff do git e segue o fluxo normal
+
+### Requirement: Bloco do CLAUDE.md
+Somente com o scope `claude-md` instalado a CLI SHALL gravar no `CLAUDE.md`, e apenas entre `<!-- zhinan:begin -->` e `<!-- zhinan:end -->`, com os fragmentos dos scopes instalados. Conteúdo fora do bloco MUST permanecer byte a byte igual.
+
+#### Scenario: CLAUDE.md sem bloco
+- **WHEN** o usuário instala `claude-md` em um projeto com `CLAUDE.md`
+- **THEN** o bloco é acrescentado ao final
+
+#### Scenario: CLAUDE.md inexistente
+- **WHEN** não há `CLAUDE.md`
+- **THEN** ele é criado contendo o bloco
+
+#### Scenario: Scope instalado depois
+- **WHEN** `claude-md` está instalado e outro scope com fragmento é instalado
+- **THEN** o bloco intacto é recomposto
+
+#### Scenario: Bloco editado
+- **WHEN** o usuário editou o conteúdo do bloco
+- **THEN** ele é tratado como arquivo gerenciado editado
+
+#### Scenario: Marcadores inconsistentes
+- **WHEN** há marcador sem par ou duplicado
+- **THEN** a CLI termina com erro e não grava nada
+
+#### Scenario: Scope não instalado
+- **WHEN** `claude-md` nunca foi instalado
+- **THEN** nenhum `CLAUDE.md` é criado ou alterado, mesmo com `--on-conflict=backup`
+
+### Requirement: Trecho do CLAUDE.md como saída
+O comando `claude` SHALL imprimir no stdout os fragmentos dos scopes solicitados e de suas dependências, sem repetição e sem gravar nada. Sem scopes, SHALL incluir todos.
+
+#### Scenario: Trecho de scopes selecionados
+- **WHEN** o usuário executa `claude docs`
+- **THEN** o stdout contém somente o fragmento de `docs`
+
+#### Scenario: Instalação sem o scope claude-md
+- **WHEN** um `install` sem `claude-md` termina
+- **THEN** o trecho dos scopes instalados vai para o stdout e o relatório para o stderr
+
+### Requirement: Saída para automação
+Com `--json`, `install` SHALL imprimir no stdout um único documento JSON com plano ou resultado. `--json` MUST exigir `--yes` ou `--plan`.
+
+#### Scenario: Instalação em CI
+- **WHEN** o usuário executa `install docs agents --yes --on-conflict=skip --json`
+- **THEN** o stdout é um JSON válido e nenhuma pergunta é feita
+
+#### Scenario: JSON sem confirmação
+- **WHEN** `--json` é usado sem `--yes` nem `--plan`
+- **THEN** a CLI termina com erro de uso
+
+### Requirement: Estado dos scopes
+O comando `status` SHALL mostrar, sem acessar a fonte, a versão e o estado de cada scope conhecido: intacto, editado, com arquivos mantidos ou não instalado.
+
+#### Scenario: Arquivo editado
+- **WHEN** um arquivo instalado foi alterado
+- **THEN** o scope aparece como editado, com a quantidade de arquivos
+
+#### Scenario: Projeto sem instalação
+- **WHEN** não há lockfile
+- **THEN** a CLI informa que nada foi instalado
+
+### Requirement: Destinos permitidos
+A CLI SHALL aceitar do manifesto somente destinos em `docs/`, `.claude/agents/` e `.claude/commands/`. Qualquer outro destino MUST invalidar a operação inteira.
+
+#### Scenario: Travessia de diretório
+- **WHEN** o manifesto referencia caminho absoluto ou com `..`
+- **THEN** a CLI termina com erro e não grava nada
+
+#### Scenario: Destino sensível
+- **WHEN** o manifesto referencia `.claude/settings.json`, `.git/hooks/`, `.zhinan/` ou `CLAUDE.md`
+- **THEN** a CLI termina com erro e não grava nada
+
+### Requirement: Proteção contra links simbólicos
+A CLI MUST NOT instalar links simbólicos da fonte nem gravar através de links simbólicos existentes no destino.
+
+#### Scenario: Link na fonte
+- **WHEN** um scope contém um link simbólico
+- **THEN** a CLI termina com erro e não grava nada
+
+#### Scenario: Link no destino
+- **WHEN** um caminho a gravar, inclusive em `.zhinan/` ou o `CLAUDE.md`, passa por um link simbólico
+- **THEN** a CLI termina com erro e não grava nada
+
+### Requirement: Fonte tratada como entrada não confiável
+A CLI SHALL aceitar como fonte somente URLs HTTPS ou SSH e caminhos locais, MUST NOT executar conteúdo obtido, SHALL limitar quantidade e tamanho dos arquivos e MUST NOT exibir credenciais.
+
+#### Scenario: Protocolo ou argumento malicioso
+- **WHEN** `--source` ou `--ref` começa com `-`, ou o protocolo não é permitido
+- **THEN** a CLI rejeita o valor sem executar o `git`
+
+#### Scenario: Limite excedido
+- **WHEN** um arquivo ou a quantidade de arquivos excede o limite
+- **THEN** a CLI termina com erro e não grava nada
+
+#### Scenario: Credencial na URL
+- **WHEN** a URL contém senha e a operação falha
+- **THEN** a mensagem não contém a credencial
