@@ -5,8 +5,8 @@ import { hashOf } from '../domain/hash.js';
 import { serializeLock } from '../domain/lock.js';
 import { CLAUDE_SCOPE } from '../domain/manifest.js';
 import { ACTIONS, classify, classifyRemoval } from '../domain/plan.js';
-import { applyChanges } from '../infra/apply.js';
 import { readOptional } from '../infra/destination.js';
+import { applyWithProgress } from './apply.js';
 import { staleIncoming } from './incoming.js';
 import { toWrites } from './install.js';
 import { requireLock } from './update.js';
@@ -94,6 +94,6 @@ export async function remove(options) {
   const pending = await staleIncoming(root, recomposed ? [recomposed] : [], files.map((item) => item.path).concat(block ? [block.path] : []));
   const writes = [...toWrites(items), ...pending];
   const lockContent = Buffer.from(serializeLock(remainingLock(lock, removed, recomposed)));
-  const { backupDir } = await applyChanges(root, { writes, lock: lockContent }, { now, beforeWrite });
+  const { backupDir } = await applyWithProgress(root, { writes, lock: lockContent }, { ui, items, now, beforeWrite });
   return { status: 'applied', scopes: removed, items, backupDir };
 }

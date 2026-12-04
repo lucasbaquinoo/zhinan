@@ -4,8 +4,9 @@ import { hashOf } from '../domain/hash.js';
 import { serializeLock } from '../domain/lock.js';
 import { CLAUDE_SCOPE } from '../domain/manifest.js';
 import { ACTIONS, classify, decideForeign, writesToProject } from '../domain/plan.js';
-import { INCOMING_DIR, applyChanges } from '../infra/apply.js';
+import { INCOMING_DIR } from '../infra/apply.js';
 import { gitState, readLockOrEmpty, readOptional } from '../infra/destination.js';
+import { applyWithProgress } from './apply.js';
 import { loadKit } from './kit.js';
 
 function findRecord(lock, scope, path) {
@@ -106,24 +107,34 @@ export async function checkWorkingTree(root, { planOnly, allowDirty, gitOptions,
   warn('há alterações não commitadas no destino');
 }
 
-export async function resolveConflicts(items, { interactive, ui }) {
+/**
+ * Decide os conflitos pendentes. `confirmed` indica que a interface já obteve a
+ * confirmação do plano ao escolher manter os arquivos do projeto.
+ */
+export async function resolveConflicts(items, { interactive, yes, ui }) {
   const pending = items.filter((item) => item.action === ACTIONS.ASK);
-  if (pending.length === 0) return items;
+  if (pending.length === 0) return { items, confirmed: yes };
   if (!interactive) {
     throw new ConflictError(
       `conflitos sem decisão (use --on-conflict):\n${pending.map((item) => `  ${item.path}`).join('\n')}`,
     );
   }
+  // `--yes` dispensa o menu do plano, mas nunca decide conflitos.
+  const path = yes ? 'resolve' : await ui.reviewConflicts(pending);
+  if (path === 'cancel') throw new CancelledError('cancelado: nada foi alterado');
   const resolved = [];
   for (const item of items) {
-    resolved.push(item.action === ACTIONS.ASK ? decideForeign(item, await ui.resolveConflict(item)) : item);
+    if (item.action !== ACTIONS.ASK) resolved.push(item);
+    else resolved.push(decideForeign(item, path === 'keep' ? 'skip' : await ui.resolveConflict(item)));
   }
-  return resolved;
+  return { items: resolved, confirmed: yes || path === 'keep' };
 }
 
 export async function install(options) {
   const { root, scopes, flag, planOnly, yes, ui, gitOptions, now, beforeWrite } = options;
-  const kit = await loadKit({ ...options, cwd: root }, { requested: scopes, withFiles: true });
+  // Sem scopes na linha de comando, a interface pergunta depois de ler o manifesto.
+  const select = async (manifest) => ui.selectScopes({ manifest, root, git: await gitState(root, gitOptions) });
+  const kit = await loadKit({ ...options, cwd: root }, { requested: scopes.length > 0 ? scopes : select, withFiles: true });
   const lock = await readLockOrEmpty(root);
   const block = await planBlock(root, kit, lock, flag);
   const planned = [...(await planFiles(root, kit, lock, flag)), ...(block ? [block] : [])];
@@ -132,11 +143,12 @@ export async function install(options) {
   ui.showPlan(kit, planned);
   if (planOnly) return { verb: 'instalado', status: 'plan', kit, items: planned, backupDir: null, snippet: null };
 
-  const items = await resolveConflicts(planned, options);
-  if (!yes && !(await ui.confirm(items))) throw new CancelledError('cancelado: nada foi alterado');
+  const { items, confirmed } = await resolveConflicts(planned, options);
+  if (!confirmed && !(await ui.confirm(items))) throw new CancelledError('cancelado: nada foi alterado');
 
   const lockContent = Buffer.from(serializeLock(nextLock(lock, kit, items)));
-  const { backupDir } = await applyChanges(root, { writes: toWrites(items), lock: lockContent }, { now, beforeWrite });
+  const change = { writes: toWrites(items), lock: lockContent };
+  const { backupDir } = await applyWithProgress(root, change, { ui, items, now, beforeWrite });
   const snippet = block ? null : composeFragments(kit.resolved.map((name) => kit.fragments.get(name))) || null;
   return { verb: 'instalado', status: 'applied', kit, items, backupDir, snippet };
 }

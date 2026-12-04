@@ -99,7 +99,7 @@ test('instala pela tag, informa versão e commit e marca dependências', async (
   releaseV2();
   const result = await install(['commands', '--yes']);
   assert.equal(result.code, 0, result.stderr);
-  assert.match(result.stderr, new RegExp(`kit 1\\.0\\.0 · commit ${repo.commit}`));
+  assert.match(result.stderr, new RegExp(`kit 1\\.0\\.0 - commit ${repo.commit}`));
   assert.match(result.stderr, /adicionados por dependência: docs, agents/);
   assert.equal(read('docs/standards/README.md'), '# Padrões v1\n');
   assert.ok(read('.claude/agents/zn-dev.md'));
