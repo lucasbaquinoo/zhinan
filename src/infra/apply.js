@@ -1,8 +1,9 @@
 import { chmod, mkdir, mkdtemp, rename, rm, rmdir, writeFile } from 'node:fs/promises';
-import { dirname, join, relative, sep } from 'node:path';
+import { dirname, join, posix, relative, sep } from 'node:path';
 import { DestinationError } from '../domain/errors.js';
 import { hashOf } from '../domain/hash.js';
 import { LOCK_PATH } from '../domain/lock.js';
+import { ALLOWED_ROOTS } from '../domain/paths.js';
 import { inspectPath, readOptional } from './destination.js';
 
 export const STATE_DIR = '.zhinan';
@@ -22,7 +23,8 @@ async function ignoreWrite(root) {
 
 /**
  * Lê o estado anterior de cada escrita e valida todos os caminhos antes da primeira
- * alteração. `expected` é o hash visto no plano (null = não existia).
+ * alteração. `expected` é o hash visto no plano (null = não existia) e `content` null
+ * pede a remoção do arquivo.
  */
 async function prepare(root, writes) {
   const prepared = [];
@@ -32,7 +34,7 @@ async function prepare(root, writes) {
     if (write.expected !== undefined && (previous === null ? null : hashOf(previous)) !== write.expected) {
       throw new DestinationError(`${write.path} mudou depois do plano; execute novamente`);
     }
-    if (previous !== null && previous.equals(write.content)) continue;
+    if (write.content === null ? previous === null : previous?.equals(write.content)) continue;
     prepared.push({ ...write, previous, mode: stats === null ? undefined : stats.mode & 0o777 });
   }
   return prepared;
@@ -72,6 +74,21 @@ async function createBackupRun(root, now, directories) {
   }
 }
 
+/** Apaga diretórios que ficaram vazios, sem nunca apagar um destino permitido. */
+async function pruneEmptyParents(root, removed) {
+  const keep = new Set(['.', STATE_DIR, ...ALLOWED_ROOTS]);
+  for (const path of removed) {
+    for (let directory = posix.dirname(path); !keep.has(directory); directory = posix.dirname(directory)) {
+      try {
+        await rmdir(join(root, directory));
+      } catch (error) {
+        if (['ENOTEMPTY', 'EEXIST', 'ENOENT'].includes(error.code)) break;
+        throw new DestinationError(`alterações aplicadas, mas não foi possível apagar ${directory}: ${error.code}`);
+      }
+    }
+  }
+}
+
 async function restore(root, done) {
   for (const write of [...done].reverse()) {
     const target = join(root, write.path);
@@ -102,6 +119,7 @@ export async function applyChanges(root, { writes, lock }, { now = new Date(), b
     await directories.ensure(join(root, STATE_DIR));
     staging = await mkdtemp(join(root, STATE_DIR, 'tmp-'));
     for (const [index, write] of prepared.entries()) {
+      if (write.content === null) continue;
       write.staged = join(staging, String(index));
       await writeFile(write.staged, write.content);
       if (write.mode !== undefined) await chmod(write.staged, write.mode);
@@ -117,12 +135,14 @@ export async function applyChanges(root, { writes, lock }, { now = new Date(), b
     for (const write of prepared) {
       await beforeWrite?.(write.path);
       const target = join(root, write.path);
-      await directories.ensure(dirname(target));
-      await rename(write.staged, target);
+      if (write.content === null) await rm(target);
+      else {
+        await directories.ensure(dirname(target));
+        await rename(write.staged, target);
+      }
       done.push(write);
     }
     await rm(staging, { recursive: true, force: true });
-    return { backupDir };
   } catch (error) {
     const reason = error.code ?? error.message;
     try {
@@ -136,4 +156,6 @@ export async function applyChanges(root, { writes, lock }, { now = new Date(), b
     }
     throw new DestinationError(`falha ao aplicar (${reason}); o estado anterior foi restaurado`);
   }
+  await pruneEmptyParents(root, prepared.filter((write) => write.content === null).map((write) => write.path));
+  return { backupDir };
 }
