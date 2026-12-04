@@ -6,6 +6,9 @@ export const STATES = {
   MANAGED_INTACT: 'gerenciado intacto',
   MANAGED_EDITED: 'gerenciado editado',
   FOREIGN: 'estranho',
+  PROJECT: 'do projeto',
+  MISSING: 'ausente',
+  RETIRED: 'retirado do kit',
 };
 
 export const ACTIONS = {
@@ -15,6 +18,8 @@ export const ACTIONS = {
   INCOMING: 'salvar em incoming',
   REPLACE: 'substituir com backup',
   ASK: 'perguntar',
+  REMOVE: 'remover com backup',
+  RELEASE: 'deixar de gerenciar',
 };
 
 export const ORIGINS = { INSTALLED: 'installed', PREEXISTING: 'preexisting', KEPT: 'kept' };
@@ -57,5 +62,29 @@ export function classify({ localHash, kitHash, record, flag, scopePolicy }) {
   return decideForeign({ state: STATES.FOREIGN }, conflictPolicy(flag, scopePolicy));
 }
 
+/**
+ * Destino de um arquivo registrado no lock que vai deixar de ser do kit. Só é apagado
+ * o que a CLI instalou e continua com o hash registrado.
+ */
+export function classifyRemoval({ localHash, record }) {
+  if (localHash === null) return { state: STATES.MISSING, action: ACTIONS.RELEASE };
+  if (record.origin !== ORIGINS.INSTALLED) return { state: STATES.PROJECT, action: ACTIONS.RELEASE };
+  if (localHash !== record.hash) return { state: STATES.MANAGED_EDITED, action: ACTIONS.RELEASE };
+  return { state: STATES.MANAGED_INTACT, action: ACTIONS.REMOVE };
+}
+
+/** Arquivos registrados nos `scopes` do lock que não existem mais em `kitPaths`. */
+export function findRetired(lock, scopes, kitPaths) {
+  const retired = new Map();
+  for (const scope of scopes) {
+    for (const [path, record] of Object.entries(lock.scopes[scope]?.files ?? {})) {
+      if (!kitPaths.has(path) && !retired.has(path)) retired.set(path, { scope, path, record });
+    }
+  }
+  return [...retired.values()];
+}
+
 export const writesToProject = (action) =>
   action === ACTIONS.INSTALL || action === ACTIONS.UPDATE || action === ACTIONS.REPLACE;
+
+export const changesProject = (action) => writesToProject(action) || action === ACTIONS.REMOVE;

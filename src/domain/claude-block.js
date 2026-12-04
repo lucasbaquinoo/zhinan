@@ -1,3 +1,4 @@
+import { resolveScopes } from './dependencies.js';
 import { ClaudeBlockError } from './errors.js';
 
 export const CLAUDE_FILE = 'CLAUDE.md';
@@ -14,6 +15,15 @@ export const composeFragments = (fragments) =>
     .filter(Boolean)
     .map((fragment) => fragment.replace(/\r\n/g, '\n').trim())
     .join('\n\n');
+
+/**
+ * Compõe o bloco a partir dos scopes instalados. `entries` é um Map
+ * nome -> { requires, fragment }; `order` define o desempate entre independentes.
+ */
+export function composeScopes(entries, order) {
+  const names = [...new Set([...order, ...entries.keys()])].filter((name) => entries.has(name));
+  return composeFragments(resolveScopes(entries, names).map((name) => entries.get(name).fragment));
+}
 
 export const containsMarker = (text) => text.includes(BEGIN_MARKER) || text.includes(END_MARKER);
 
@@ -67,4 +77,14 @@ export function writeBlock(buffer, content) {
   const carriage = lines[end].endsWith('\r') ? '\r' : '';
   const after = end + 1 < lines.length ? `\n${lines.slice(end + 1).join('\n')}` : '';
   return Buffer.from(`${before}${bom}${block}${carriage}${after}`, 'latin1');
+}
+
+/** Retira somente o bloco e os marcadores; o restante do arquivo não muda. */
+export function removeBlock(buffer) {
+  const found = locate(buffer);
+  if (found === null) return buffer;
+  const { lines, begin, end } = found;
+  const bom = lines[begin].startsWith(UTF8_BOM) ? UTF8_BOM : '';
+  const before = lines.slice(0, begin).map((line) => `${line}\n`).join('');
+  return Buffer.from(`${before}${bom}${lines.slice(end + 1).join('\n')}`, 'latin1');
 }

@@ -1,5 +1,4 @@
-import { CLAUDE_FILE, composeFragments, readBlock, wrapBlock, writeBlock } from '../domain/claude-block.js';
-import { resolveScopes } from '../domain/dependencies.js';
+import { CLAUDE_FILE, composeFragments, composeScopes, readBlock, removeBlock, wrapBlock, writeBlock } from '../domain/claude-block.js';
 import { CancelledError, ConflictError, DestinationError } from '../domain/errors.js';
 import { hashOf } from '../domain/hash.js';
 import { serializeLock } from '../domain/lock.js';
@@ -15,7 +14,7 @@ function findRecord(lock, scope, path) {
   return Object.entries(lock.scopes).find(([name, entry]) => name !== CLAUDE_SCOPE && entry.files[path])?.[1].files[path];
 }
 
-async function planFiles(root, kit, lock, flag) {
+export async function planFiles(root, kit, lock, flag) {
   const items = [];
   for (const [scope, files] of kit.files) {
     const scopePolicy = kit.manifest.scopes.get(scope).onConflict;
@@ -31,21 +30,21 @@ async function planFiles(root, kit, lock, flag) {
 }
 
 /** Fragmentos de todos os scopes instalados, incluindo os desta execução. */
-function composeInstalled(kit, lock) {
+export function composeInstalled(kit, lock, dropped = []) {
   const entries = new Map(Object.entries(lock.scopes));
   for (const name of kit.resolved) {
     entries.set(name, { requires: kit.manifest.scopes.get(name).requires, fragment: kit.fragments.get(name) });
   }
-  const order = [...new Set([...kit.manifest.scopes.keys(), ...lock.available])].filter((name) => entries.has(name));
-  return composeFragments(resolveScopes(entries, order).map((name) => entries.get(name).fragment));
+  for (const name of dropped) entries.delete(name);
+  return composeScopes(entries, [...kit.manifest.scopes.keys(), ...lock.available]);
 }
 
-async function planBlock(root, kit, lock, flag) {
+export async function planBlock(root, kit, lock, flag, dropped = []) {
   const wanted = kit.resolved.includes(CLAUDE_SCOPE) || Object.hasOwn(lock.scopes, CLAUDE_SCOPE);
   if (!wanted) return null;
   const current = await readOptional(root, CLAUDE_FILE);
   const block = readBlock(current);
-  const content = composeInstalled(kit, lock);
+  const content = composeInstalled(kit, lock, dropped);
   const hash = hashOf(content);
   const decision = classify({
     localHash: block === null ? null : hashOf(block),
@@ -58,9 +57,13 @@ async function planBlock(root, kit, lock, flag) {
   return { scope: CLAUDE_SCOPE, path: CLAUDE_FILE, kind: 'block', content, current, block, hash, expected, ...decision };
 }
 
-function toWrites(items) {
+export function toWrites(items) {
   return items.flatMap((item) => {
     const isBlock = item.kind === 'block';
+    if (item.action === ACTIONS.REMOVE) {
+      const content = isBlock ? removeBlock(item.current) : null;
+      return [{ path: item.path, content, expected: item.expected, backup: true }];
+    }
     if (writesToProject(item.action)) {
       const content = isBlock ? writeBlock(item.current, item.content) : item.content;
       return [{ path: item.path, content, expected: item.expected, backup: true }];
@@ -93,7 +96,7 @@ function nextLock(lock, kit, items) {
   return { schema: lock.schema, available, scopes };
 }
 
-async function checkWorkingTree(root, { planOnly, allowDirty, gitOptions, warn }) {
+export async function checkWorkingTree(root, { planOnly, allowDirty, gitOptions, warn }) {
   const state = await gitState(root, gitOptions);
   if (state === 'none') warn('o destino não é um repositório git: não haverá git diff para revisar a instalação');
   if (state !== 'dirty') return;
@@ -103,7 +106,7 @@ async function checkWorkingTree(root, { planOnly, allowDirty, gitOptions, warn }
   warn('há alterações não commitadas no destino');
 }
 
-async function resolveConflicts(items, { interactive, ui }) {
+export async function resolveConflicts(items, { interactive, ui }) {
   const pending = items.filter((item) => item.action === ACTIONS.ASK);
   if (pending.length === 0) return items;
   if (!interactive) {
@@ -127,7 +130,7 @@ export async function install(options) {
 
   await checkWorkingTree(root, { ...options, warn: ui.warn });
   ui.showPlan(kit, planned);
-  if (planOnly) return { status: 'plan', kit, items: planned, backupDir: null, snippet: null };
+  if (planOnly) return { verb: 'instalado', status: 'plan', kit, items: planned, backupDir: null, snippet: null };
 
   const items = await resolveConflicts(planned, options);
   if (!yes && !(await ui.confirm(items))) throw new CancelledError('cancelado: nada foi alterado');
@@ -135,5 +138,5 @@ export async function install(options) {
   const lockContent = Buffer.from(serializeLock(nextLock(lock, kit, items)));
   const { backupDir } = await applyChanges(root, { writes: toWrites(items), lock: lockContent }, { now, beforeWrite });
   const snippet = block ? null : composeFragments(kit.resolved.map((name) => kit.fragments.get(name))) || null;
-  return { status: 'applied', kit, items, backupDir, snippet };
+  return { verb: 'instalado', status: 'applied', kit, items, backupDir, snippet };
 }
