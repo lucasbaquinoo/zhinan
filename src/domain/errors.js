@@ -15,3 +15,4 @@ export class ClaudeBlockError extends ZhinanError {}
 export class DestinationError extends ZhinanError {}
 export class ConflictError extends ZhinanError {}
 export class CancelledError extends ZhinanError {}
+export class DependencyError extends ZhinanError {}

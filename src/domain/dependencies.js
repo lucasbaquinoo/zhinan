@@ -1,4 +1,4 @@
-import { ManifestError, UsageError } from './errors.js';
+import { DependencyError, ManifestError, UsageError } from './errors.js';
 import { sanitizeText } from './text.js';
 
 /**
@@ -33,4 +33,45 @@ export function resolveScopes(graph, requested) {
 
   requested.forEach(visit);
   return ordered;
+}
+
+/** Scopes que exigem `name`, direta ou transitivamente. `graph` como em `resolveScopes`. */
+export function findDependents(graph, name) {
+  const found = new Set([name]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const [other, { requires }] of graph) {
+      if (!found.has(other) && requires.some((dependency) => found.has(dependency))) {
+        found.add(other);
+        grew = true;
+      }
+    }
+  }
+  found.delete(name);
+  return [...found];
+}
+
+/** Scopes a remover, dependentes primeiro. Sem `cascade`, um scope exigido não sai. */
+export function planRemoval(graph, name, cascade) {
+  const dependents = findDependents(graph, name);
+  if (dependents.length > 0 && !cascade) {
+    throw new DependencyError(
+      `${name} é exigido por: ${dependents.join(', ')}. Remova-os antes ou use --cascade`,
+    );
+  }
+  const removed = new Set([name, ...dependents]);
+  return resolveScopes(graph, [...removed])
+    .filter((scope) => removed.has(scope))
+    .reverse();
+}
+
+/** Scopes a atualizar: os pedidos, ou todos os instalados. Todos precisam estar no lock. */
+export function installedTargets(lock, requested) {
+  const missing = requested.filter((name) => !Object.hasOwn(lock.scopes, name));
+  if (missing.length > 0) {
+    const names = missing.map(sanitizeText).join(' ');
+    throw new UsageError(`scope não instalado: ${names}. Use \`zhinan install ${names}\``);
+  }
+  return requested.length > 0 ? requested : Object.keys(lock.scopes);
 }
