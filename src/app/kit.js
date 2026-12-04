@@ -33,20 +33,30 @@ async function readScopeFiles(reader, manifest, resolved) {
   return files;
 }
 
+/** Todos os arquivos que o kit distribui nesta versão: Map caminho -> conteúdo. */
+async function readCatalog(reader, manifest) {
+  const all = await readScopeFiles(reader, manifest, resolveScopes(manifest.scopes, [...manifest.scopes.keys()]));
+  return new Map([...all.values()].flat().map(({ path, content }) => [path, content]));
+}
+
 /**
- * Lê e valida o kit. `requested` null = todos os scopes. Os arquivos dos scopes só
- * são lidos com `withFiles`.
+ * Lê e valida o kit. `requested` null = todos os scopes; uma função escolhe a partir
+ * do manifesto. Os arquivos só são lidos com `withFiles` (dos scopes resolvidos) e
+ * `withCatalog` (de todos).
  */
-export function loadKit({ source, ref, cwd, gitOptions }, { requested = null, withFiles = false } = {}) {
+export function loadKit({ source, ref, cwd, gitOptions }, { requested = null, withFiles = false, withCatalog = false } = {}) {
   return withKitSource({ source, ref, cwd, ...gitOptions }, async (reader) => {
     const raw = await reader.readFile(MANIFEST_PATH);
     if (raw === null) throw new ManifestError(`${MANIFEST_PATH} não encontrado nesta versão do kit`);
     const manifest = parseManifest(raw.toString('utf8'));
-    const resolved = resolveScopes(manifest.scopes, requested ?? [...manifest.scopes.keys()]);
+    const wanted = typeof requested === 'function' ? requested(manifest) : requested;
+    const resolved = resolveScopes(manifest.scopes, wanted ?? [...manifest.scopes.keys()]);
 
     const fragments = new Map();
     for (const name of resolved) fragments.set(name, await readFragment(reader, manifest.scopes.get(name)));
     const files = withFiles ? await readScopeFiles(reader, manifest, resolved) : new Map();
+
+    const catalog = withCatalog ? await readCatalog(reader, manifest) : null;
 
     return {
       manifest,
@@ -54,10 +64,11 @@ export function loadKit({ source, ref, cwd, gitOptions }, { requested = null, wi
       source: reader.source,
       ref: reader.ref,
       commit: reader.commit,
-      requested: requested ?? resolved,
+      requested: wanted ?? resolved,
       resolved,
       fragments,
       files,
+      catalog,
     };
   });
 }
