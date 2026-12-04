@@ -1,0 +1,14 @@
+{
+  "name": "zhinan",
+  "version": "0.1.0",
+  "description": "Instala o engineering-kit por scopes, sem quebrar projetos existentes",
+  "private": true,
+  "type": "module",
+  "bin": { "zhinan": "bin/zhinan.js" },
+  "files": ["bin", "src"],
+  "engines": { "node": ">=20.12" },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "find bin src test -name '*.js' -print0 | xargs -0 -n1 node --check"
+  }
+}
