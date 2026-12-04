@@ -27,7 +27,8 @@ completo do commit.
 
 Execute na raiz do projeto de destino. `--source` aceita URL HTTPS ou SSH, ou um
 caminho local. `--ref` é o nome de uma tag ou o hash completo de um commit;
-branches não são aceitas. Os dois são obrigatórios, exceto em `status`.
+branches não são aceitas. Os dois são obrigatórios em `list`, `claude` e
+`install`; nos demais comandos, veja [Depois de instalar](#depois-de-instalar).
 
 ```sh
 zhinan list --source <repo> --ref <tag>
@@ -49,6 +50,59 @@ zhinan status
 Sem terminal interativo é preciso usar `--yes` ou `--plan`. O stdout carrega
 somente dados (listagem, trecho, estado ou JSON); o restante vai para o stderr.
 O código de saída é `0` em sucesso e `1` em erro, recusa ou cancelamento.
+
+## Depois de instalar
+
+```sh
+zhinan update --ref <tag> --plan
+zhinan update --ref <tag> --yes --on-conflict=skip
+zhinan update agents --ref <tag> --source <repo>
+zhinan diff
+zhinan diff agents --ref <tag>
+zhinan remove commands
+zhinan remove docs --cascade --yes
+zhinan doctor
+```
+
+A fonte vem do lock; use `--source` para trocá-la, quando os scopes vieram de
+fontes diferentes ou quando a URL exigia um token (credenciais não são
+gravadas).
+
+### `update`
+
+Leva os scopes indicados, ou todos os instalados, à versão de `--ref`
+(obrigatório), junto com suas dependências, inclusive as novas. Aceita as mesmas
+opções do `install` e segue as mesmas regras de plano, confirmação, conflito,
+árvore suja e backup. Voltar para uma versão anterior é permitido.
+
+- Arquivo editado por você nunca é sobrescrito sem `--on-conflict=backup`: a
+  versão nova vai para `.zhinan/incoming/`. As pendências dos scopes atualizados
+  que deixaram de valer são apagadas.
+- Arquivo retirado do kit é apagado, com backup, se estiver intacto. Se foi
+  editado ou não foi instalado pela CLI, permanece e deixa de ser gerenciado.
+- Um arquivo que você mantém no lugar do arquivo do kit continua sendo um
+  conflito: a cada atualização vale a política, e sem terminal é preciso
+  `--on-conflict`.
+
+### `diff`
+
+Não altera nada. Compara cada arquivo com a pendência em `.zhinan/incoming/`,
+quando houver, ou com a versão instalada; com `--ref`, com aquela versão. A
+fonte só é acessada quando a comparação precisa dela. Sem diferenças, informa e
+termina com código `0`.
+
+### `remove`
+
+Funciona sem rede, a partir do lock. Apaga, com backup, somente o que a CLI
+instalou e continua intacto; o resto permanece e é listado. Um scope exigido por
+outro só sai com `--cascade`, que remove também os dependentes. Remover
+`claude-md` retira o bloco e os marcadores; remover um scope com fragmento
+recompõe o bloco. Aceita `--plan` e `--yes`.
+
+### `doctor`
+
+Mostra a presença e a versão de `git` e `openspec`, e se o `gh` está
+autenticado, sem exibir tokens. Só a falta do `git` gera código `1`.
 
 ## Scopes
 
@@ -101,7 +155,8 @@ Se a aplicação falhar, o estado anterior é restaurado. Se o processo for mort
 no meio, os originais substituídos estão em `backup/`. Depois de instalar, faça
 commit antes da próxima execução, ou use `--allow-dirty`.
 
-Ainda não há `update`, `diff`, `remove` nem `doctor`.
+Não há comando para restaurar backups: copie os arquivos de `backup/` ou use o
+git. A pasta só cresce; apague manualmente o que não precisar mais.
 
 ## Manter o kit
 
