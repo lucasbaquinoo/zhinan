@@ -31,6 +31,8 @@ branches não são aceitas. Os dois são obrigatórios em `list`, `claude` e
 `install`; nos demais comandos, veja [Depois de instalar](#depois-de-instalar).
 
 ```sh
+zhinan                       # abertura e uso
+zhinan install --source <repo> --ref <tag>   # escolhe os scopes no terminal
 zhinan list --source <repo> --ref <tag>
 zhinan install docs agents --source <repo> --ref <tag>
 zhinan install commands --source <repo> --ref <tag> --plan
@@ -103,6 +105,37 @@ recompõe o bloco. Aceita `--plan` e `--yes`.
 
 Mostra a presença e a versão de `git` e `openspec`, e se o `gh` está
 autenticado, sem exibir tokens. Só a falta do `git` gera código `1`.
+
+## No terminal
+
+Em um terminal, a CLI mostra telas guiadas; elas vão para o stderr, e o stdout
+continua carregando somente dados.
+
+**Seleção de scopes** (`install` sem scopes):
+
+| Tecla | Efeito |
+|---|---|
+| `↑` `↓` (ou `k` `j`) | mover |
+| `espaço` | marcar ou desmarcar; as dependências são marcadas junto |
+| `enter` | continuar |
+| `esc` ou `Ctrl+C` | cancelar sem alterar nada |
+
+**Plano com conflitos:** `s` continua mantendo os seus arquivos, `r` resolve um
+por um, `x` cancela. Com `--yes`, o menu é dispensado, mas cada conflito ainda é
+perguntado.
+
+| Situação | Apresentação |
+|---|---|
+| `--plain` (qualquer comando) ou `TERM=dumb` | texto simples, sem cor, desenho ou animação; a seleção vira uma pergunta por nomes ou números |
+| saída redirecionada, CI | texto simples, sem sequências de escape |
+| `NO_COLOR` definido | interface sem cores |
+| menos de 60 colunas | banner de uma linha |
+| `LC_ALL`, `LC_CTYPE` ou `LANG` sem `UTF-8` | caixas, marcas e setas em ASCII |
+
+```sh
+zhinan install docs --source <repo> --ref <tag> --plain
+NO_COLOR=1 zhinan status
+```
 
 ## Scopes
 
