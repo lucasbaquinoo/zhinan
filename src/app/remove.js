@@ -38,7 +38,7 @@ async function planFileRemovals(root, lock, removed) {
       const current = await readOptional(root, path);
       const localHash = current === null ? null : hashOf(current);
       let decision = classifyRemoval({ localHash, record });
-      if (inUse.has(path)) decision = { ...decision, action: ACTIONS.RELEASE };
+      if (inUse.has(path)) decision = { ...decision, action: ACTIONS.RELEASE, shared: true };
       items.set(path, { scope, path, kind: 'file', current, expected: localHash, ...decision });
     }
   }
@@ -91,7 +91,7 @@ export async function remove(options) {
 
   const recomposed = block && !removed.includes(CLAUDE_SCOPE) ? block : null;
   // As pendências dos arquivos removidos deixam de valer; a do bloco recomposto é reavaliada.
-  const pending = await staleIncoming(root, recomposed ? [recomposed] : [], files.map((item) => item.path).concat(block ? [block.path] : []));
+  const pending = await staleIncoming(root, recomposed ? [recomposed] : [], files.filter((item) => !item.shared).map((item) => item.path).concat(block ? [block.path] : []));
   const writes = [...toWrites(items), ...pending];
   const lockContent = Buffer.from(serializeLock(remainingLock(lock, removed, recomposed)));
   const { backupDir } = await applyWithProgress(root, { writes, lock: lockContent }, { ui, items, now, beforeWrite });

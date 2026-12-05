@@ -1,9 +1,10 @@
-import { CLAUDE_FILE } from './claude-block.js';
+import { CLAUDE_FILE, containsMarker } from './claude-block.js';
 import { LockError, PathError } from './errors.js';
 import { HASH_FORMAT } from './hash.js';
 import { CLAUDE_SCOPE, isValidScopeName } from './manifest.js';
 import { assertAllowedFile } from './paths.js';
 import { ORIGINS } from './plan.js';
+import { sanitizeText } from './text.js';
 
 export const LOCK_PATH = '.zhinan/lock.json';
 const LOCK_SCHEMA = 1;
@@ -33,6 +34,8 @@ function validateFile(scopeName, path, record) {
   if (!isObject(record) || !HASH_FORMAT.test(record.hash) || !Object.values(ORIGINS).includes(record.origin)) {
     fail(`registro malformado em ${scopeName}`);
   }
+  if (record.commit !== undefined && !COMMIT.test(record.commit)) fail(`commit malformado em ${scopeName}`);
+  if (record.source !== undefined && typeof record.source !== 'string') fail(`source malformado em ${scopeName}`);
 }
 
 function validateScope(name, scope) {
@@ -41,6 +44,10 @@ function validateScope(name, scope) {
   if (!COMMIT.test(scope.commit)) fail(`commit malformado em ${name}`);
   if (!isNameList(scope.requires)) fail(`requires malformado em ${name}`);
   if (scope.fragment !== null && typeof scope.fragment !== 'string') fail(`fragment malformado em ${name}`);
+  // O fragmento vai para o CLAUDE.md: vale a mesma regra aplicada ao kit (SEC-010).
+  if (scope.fragment !== null && (containsMarker(scope.fragment) || sanitizeText(scope.fragment) !== scope.fragment)) {
+    fail(`fragment com conteúdo não permitido em ${name}`);
+  }
   if (!isObject(scope.files)) fail(`files malformado em ${name}`);
   for (const [path, record] of Object.entries(scope.files)) validateFile(name, path, record);
 }

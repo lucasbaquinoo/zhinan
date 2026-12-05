@@ -44,11 +44,13 @@ export function assertAllowedFile(path) {
   return path;
 }
 
-/** Caminhos que colidem em sistemas de arquivos sem distinção de maiúsculas. */
+/** Chave de comparação em sistemas de arquivos sem distinção de maiúsculas. */
+export const pathKey = (path) => path.normalize('NFC').toLowerCase();
+
 export function assertNoCaseCollisions(paths) {
   const seen = new Map();
   for (const path of paths) {
-    const key = path.normalize('NFC').toLowerCase();
+    const key = pathKey(path);
     if (seen.has(key) && seen.get(key) !== path) {
       throw new PathError(`caminhos que colidem entre si: ${seen.get(key)} e ${path}`);
     }

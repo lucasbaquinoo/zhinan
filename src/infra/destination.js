@@ -63,3 +63,20 @@ export async function gitState(root, gitOptions = {}) {
   if (status.code !== 0) fail(status);
   return status.stdout.length === 0 ? 'clean' : 'dirty';
 }
+
+const sameInode = (first, second) => first.dev === second.dev && first.ino === second.ino;
+
+/**
+ * `next` pode ser o arquivo `previous` com outro nome: é o mesmo arquivo (sistemas que
+ * ignoram maiúsculas) ou só o antigo existe (sistemas que as distinguem).
+ */
+export async function canRename(root, previous, next) {
+  const [before, after] = await Promise.all([inspectPath(root, previous), inspectPath(root, next)]);
+  return Boolean(before) && (!after || sameInode(before, after));
+}
+
+/** `path` existe e não é o mesmo arquivo que `other`. */
+export async function isSeparateFile(root, path, other) {
+  const [own, theirs] = await Promise.all([inspectPath(root, path), inspectPath(root, other)]);
+  return Boolean(own) && !(theirs && sameInode(own, theirs));
+}
