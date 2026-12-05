@@ -5,12 +5,13 @@ import { serializeLock } from '../domain/lock.js';
 import { CLAUDE_SCOPE } from '../domain/manifest.js';
 import { pathKey } from '../domain/paths.js';
 import { ACTIONS, ORIGINS, classify, decideForeign, writesToProject } from '../domain/plan.js';
-import { recordFiles, recordFrom, baselineOf, replaceSuperseded, supersededScopes } from '../domain/records.js';
+import { baselineOf, movedRecords, recordFiles, recordFrom, replaceSuperseded, supersededScopes } from '../domain/records.js';
 import { INCOMING_DIR } from '../infra/apply.js';
 import { canRename, gitState, readLockOrEmpty, readOptional } from '../infra/destination.js';
 import { applyWithProgress } from './apply.js';
 import { staleIncoming } from './incoming.js';
 import { loadKit } from './kit.js';
+import { warnMoved } from './moved.js';
 
 function findRecord(lock, scope, path) {
   const own = lock.scopes[scope]?.files[path];
@@ -19,9 +20,10 @@ function findRecord(lock, scope, path) {
 }
 
 /** Registro do mesmo arquivo sob um nome que só difere em maiúsculas. */
-async function findRenamed(root, lock, path, source) {
+async function findRenamed(root, lock, path, kit) {
   for (const [name, entry] of Object.entries(lock.scopes)) {
-    if (name === CLAUDE_SCOPE || entry.source !== source) continue;
+    // Registros de outra fonte só contam para os scopes desta execução (mirror, repositório movido).
+    if (name === CLAUDE_SCOPE || (entry.source !== kit.source && !kit.resolved.includes(name))) continue;
     for (const [other, record] of Object.entries(entry.files)) {
       if (other !== path && pathKey(other) === pathKey(path) && (await canRename(root, other, path))) {
         return { from: other, record };
@@ -31,8 +33,8 @@ async function findRenamed(root, lock, path, source) {
   return null;
 }
 
-async function planFile(root, lock, { scope, path, content, source, flag, scopePolicy }) {
-  const renamed = await findRenamed(root, lock, path, source);
+async function planFile(root, lock, kit, { scope, path, content, flag, scopePolicy }) {
+  const renamed = await findRenamed(root, lock, path, kit);
   const own = findRecord(lock, scope, path);
   const record = renamed && own?.origin !== ORIGINS.INSTALLED ? renamed.record : own;
   // Só o que a CLI instalou muda de nome em disco; o conteúdo é decidido como sempre.
@@ -52,7 +54,7 @@ export async function planFiles(root, kit, lock, flag) {
     const scopePolicy = kit.manifest.scopes.get(scope).onConflict;
     for (const { path, content } of files) {
       if (items.has(path)) items.get(path).scopes.push(scope);
-      else items.set(path, await planFile(root, lock, { scope, path, content, source: kit.source, flag, scopePolicy }));
+      else items.set(path, await planFile(root, lock, kit, { scope, path, content, flag, scopePolicy }));
     }
   }
   return [...items.values()];
@@ -139,7 +141,7 @@ export function scopeEntry(kit, name, previous) {
 function nextLock(lock, kit, items, superseded) {
   const prepared = { ...lock.scopes };
   for (const name of kit.resolved) prepared[name] = scopeEntry(kit, name, lock.scopes[name]);
-  const scopes = replaceSuperseded(recordFiles(prepared, items, kit), superseded);
+  const scopes = replaceSuperseded(recordFiles(prepared, items, kit, superseded), superseded);
   const available = [...new Set([...kit.manifest.scopes.keys(), ...Object.keys(scopes)])];
   return { schema: lock.schema, available, scopes };
 }
@@ -190,6 +192,8 @@ export async function install(options) {
 
   await checkWorkingTree(root, { ...options, warn: ui.warn });
   warnRenames(planned, ui.warn);
+  const handled = new Set(files.flatMap((item) => [item.path, item.renamedFrom]));
+  warnMoved(movedRecords(lock, [...new Set([...kit.resolved, ...superseded.keys()])], handled, kit.manifest), lock, ui.warn);
   ui.showPlan(kit, planned);
   if (planOnly) return { verb: 'instalado', status: 'plan', kit, items: planned, backupDir: null, snippet: null };
 

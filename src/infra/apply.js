@@ -4,7 +4,7 @@ import { DestinationError } from '../domain/errors.js';
 import { hashOf } from '../domain/hash.js';
 import { LOCK_PATH } from '../domain/lock.js';
 import { ALLOWED_ROOTS } from '../domain/paths.js';
-import { inspectPath, readOptional } from './destination.js';
+import { canRename, inspectPath, readOptional } from './destination.js';
 
 export const STATE_DIR = '.zhinan';
 export const INCOMING_DIR = `${STATE_DIR}/incoming`;
@@ -31,7 +31,13 @@ async function prepare(root, writes) {
   for (const write of writes) {
     let stats = await inspectPath(root, write.path);
     // Numa renomeação, o estado anterior é o do nome antigo.
-    if (write.renameFrom !== undefined) stats = await inspectPath(root, write.renameFrom);
+    if (write.renameFrom !== undefined) {
+      // Renomear sobre outro arquivo o destruiria sem backup.
+      if (stats !== null && !(await canRename(root, write.renameFrom, write.path))) {
+        throw new DestinationError(`${write.path} mudou depois do plano; execute novamente`);
+      }
+      stats = await inspectPath(root, write.renameFrom);
+    }
     const previous = await readOptional(root, write.renameFrom ?? write.path);
     if (write.expected !== undefined && (previous === null ? null : hashOf(previous)) !== write.expected) {
       throw new DestinationError(`${write.path} mudou depois do plano; execute novamente`);

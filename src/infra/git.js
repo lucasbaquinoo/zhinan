@@ -4,12 +4,19 @@ import { GIT_MAX_OUTPUT_BYTES, GIT_TIMEOUT_MS } from '../domain/limits.js';
 
 const INHERITED_TO_DROP = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_NAMESPACE'];
 
-const PUTTY = /^["']?(?:[^"'\s]*[\\/])?(?:tortoise)?(?:plink|putty)(?:\.exe)?["']?(?:\s|$)/i;
+// Primeira palavra de um comando de shell: entre aspas, ou com espaços escapados.
+const PROGRAM = /^\s*(?:"([^"]*)"|'([^']*)'|((?:\\.|[^\s"'])+))/;
+const PUTTY = /^(?:tortoise)?(?:plink|putty)(?:\.exe)?$/i;
+
+function programName(command) {
+  const [, double, single, bare] = PROGRAM.exec(command) ?? [];
+  return (double ?? single ?? bare ?? '').split(/[\\/]/).at(-1);
+}
 
 /** Só o OpenSSH entende `-oBatchMode`; a variante declarada vale mais que o nome. */
 function acceptsBatchMode(command, variant) {
   if (variant && variant !== 'auto') return variant === 'ssh';
-  return !PUTTY.test(command);
+  return !PUTTY.test(programName(command));
 }
 
 /** `sshCommand` e `sshVariant` são a configuração do usuário no git, se houver. */

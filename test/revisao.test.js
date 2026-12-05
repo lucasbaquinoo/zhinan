@@ -372,3 +372,97 @@ test('ssh: PuTTY e variantes não OpenSSH não recebem opções', () => {
   assert.equal(gitEnvironment({}, { sshCommand: 'wrapper', sshVariant: 'putty' }).GIT_SSH_COMMAND, undefined);
   assert.equal(gitEnvironment({ GIT_SSH_VARIANT: 'ssh' }, { sshCommand: 'plink' }).GIT_SSH_COMMAND, 'plink -oBatchMode=yes');
 });
+
+test('ssh: PuTTY em caminho com espaços não recebe opções', () => {
+  for (const sshCommand of ['"C:/Program Files/PuTTY/plink.exe" -i k.ppk', "'/opt/my tools/plink'", 'C:/Program\\ Files/PuTTY/plink.exe -i k']) {
+    assert.equal(gitEnvironment({}, { sshCommand }).GIT_SSH_COMMAND, undefined, sshCommand);
+  }
+  assert.match(gitEnvironment({}, { sshCommand: 'ssh -i /home/plink/key' }).GIT_SSH_COMMAND, /BatchMode/);
+});
+
+test('renomeação vinda de outra fonte no update', async (t) => {
+  const { kit, release } = renamed(t, 'foo v2\n');
+  await kit.install('docs');
+  release();
+  const mirror = tempDir(t);
+  kit.repo.git('clone', '--quiet', '--bare', kit.repo.dir, mirror);
+
+  const result = await kit.run(['update', '--source', mirror, '--ref', 'v2', '--yes']);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(names(kit), ['foo.md']);
+  assert.equal(kit.read(NEW), 'foo v2\n');
+  assert.equal(kit.lock().scopes.docs.files[OLD], undefined);
+});
+
+test('scope não atualizado mantém o registro do compartilhado que só o outro declara agora', async (t) => {
+  const kit = setup(t, shared({ a: scope('docs/x.md'), b: scope('docs/x.md') }));
+  await kit.install('a', 'b');
+  kit.repo.release(shared({ a: scope('docs/x.md'), b: scope('docs/y.md') }, { 'docs/x.md': 'x v2\n', 'docs/y.md': 'y\n' }), 'v2');
+  assert.equal((await kit.update(['a', '--yes'])).code, 0);
+  assert.ok(kit.lock().scopes.b.files['docs/x.md']);
+
+  assert.equal((await kit.run(['remove', 'a', '--yes'])).code, 0);
+
+  assert.equal(kit.read('docs/x.md'), 'x v2\n');
+});
+
+test('scope retirado do kit, fora da execução, mantém o compartilhado', async (t) => {
+  const kit = setup(t, shared({ a: scope('docs/x.md'), b: scope('docs/x.md') }));
+  await kit.install('a', 'b');
+  kit.repo.release(shared({ a: scope('docs/x.md') }), 'v2');
+  assert.equal((await kit.update(['a', '--yes'])).code, 0);
+
+  assert.equal((await kit.run(['remove', 'a', '--yes'])).code, 0);
+
+  assert.equal(kit.read('docs/x.md'), 'x v1\n');
+});
+
+test('nome novo ocupado depois do plano não é sobrescrito', async (t) => {
+  const { kit, release } = renamed(t, 'foo v2\n');
+  await kit.install('docs');
+  release();
+  // Onde maiúsculas são ignoradas, os dois nomes são o mesmo arquivo e não há o que ocupar.
+  const probe = tempDir(t);
+  writeFiles(probe, { A: '1', a: '2' });
+  if (readdirSync(probe).length !== 2) return t.skip('sistema de arquivos que ignora maiúsculas');
+
+  const result = await kit.run(['update', '--ref', 'v2'], {
+    answers: [],
+    ask: async () => {
+      kit.write({ [NEW]: 'do usuário\n' });
+      return 's';
+    },
+  });
+
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /mudou depois do plano/);
+  assert.equal(kit.read(NEW), 'do usuário\n');
+});
+
+test('renomeação não deixa pendência sob o nome antigo', async (t) => {
+  const { kit, release } = renamed(t, 'foo v3\n');
+  await kit.install('docs');
+  kit.edit(OLD);
+  kit.write({ [`.zhinan/incoming/${OLD}`]: 'foo v2\n' });
+  release();
+
+  assert.equal((await kit.update(['--yes'])).code, 0);
+
+  const pending = Object.keys(kit.snapshot()).filter((path) => /^\.zhinan\/incoming\/.*foo\.md$/i.test(path));
+  assert.equal(pending.length, 1);
+  assert.equal(kit.read(pending[0]), 'foo v3\n');
+});
+
+test('install de scope dividido avisa sobre o que ficou para trás', async (t) => {
+  const kit = setup(t);
+  await kit.install('docs');
+  const { docs } = baseManifest().scopes;
+  const scopes = { standards: { ...docs, paths: [README] }, extra: scope('docs/standards/codigo.md') };
+  kit.releaseV2({ manifest: { scopes }, changes: { 'claude/commands.md': undefined }, remove: [] });
+
+  const result = await kit.run(['install', 'standards', ...kit.from('v2'), '--yes']);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stderr, /zhinan install extra/);
+});

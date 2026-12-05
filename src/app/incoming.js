@@ -2,7 +2,7 @@ import { CLAUDE_FILE, readBlock } from '../domain/claude-block.js';
 import { hashOf } from '../domain/hash.js';
 import { ACTIONS } from '../domain/plan.js';
 import { INCOMING_DIR } from '../infra/apply.js';
-import { readOptional } from '../infra/destination.js';
+import { isSeparateFile, readOptional } from '../infra/destination.js';
 
 export const incomingPath = (path) => `${INCOMING_DIR}/${path}`;
 
@@ -31,6 +31,11 @@ export async function staleIncoming(root, items, paths = []) {
     const stillPending =
       item?.action === ACTIONS.KEEP && local !== null && hashOf(local) !== item.hash && hashOf(pending) === item.hash;
     if (!stillPending) writes.push({ path: incomingPath(path), content: null });
+  }
+  // Onde maiúsculas distinguem nomes, a pendência do nome antigo é outro arquivo.
+  for (const { path, renamedFrom } of items.filter((item) => item.renamedFrom !== undefined)) {
+    const old = incomingPath(renamedFrom);
+    if (await isSeparateFile(root, old, incomingPath(path))) writes.push({ path: old, content: null });
   }
   return writes;
 }

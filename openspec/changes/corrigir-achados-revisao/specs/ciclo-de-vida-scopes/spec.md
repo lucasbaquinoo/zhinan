@@ -11,6 +11,14 @@ Quando o kit renomear um arquivo mudando somente maiúsculas, `update` e `instal
 - **WHEN** o arquivo renomeado foi editado
 - **THEN** o conteúdo do usuário permanece sob o nome novo
 
+#### Scenario: Nome novo ocupado depois do plano
+- **WHEN** outro arquivo aparece com o nome novo antes da aplicação
+- **THEN** a aplicação falha sem substituí-lo
+
+#### Scenario: Outra fonte
+- **WHEN** a versão com o nome novo vem de outra fonte no `update`
+- **THEN** a renomeação vale da mesma forma
+
 #### Scenario: Falha na aplicação
 - **WHEN** a aplicação falha depois da renomeação
 - **THEN** o nome e o conteúdo anteriores são restaurados
@@ -40,6 +48,10 @@ Um arquivo que continua no kit, mas só em scopes fora da execução, SHALL perm
 #### Scenario: Outro scope ainda registra
 - **WHEN** um scope atualizado deixa de declarar o arquivo e outro, não atualizado, o registra
 - **THEN** o arquivo permanece registrado somente no outro
+
+#### Scenario: Instalado em versão anterior
+- **WHEN** a versão nova deixa o arquivo só no scope atualizado e outro, não atualizado, ainda está instalado
+- **THEN** os dois continuam registrando o arquivo
 
 #### Scenario: Remoção de um dos scopes
 - **WHEN** `remove` retira um scope que compartilha um arquivo

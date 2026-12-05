@@ -6,7 +6,7 @@ Ver proposal.md. O pacote ainda não foi publicado; não há locks de terceiros 
 
 ## Goals / Non-Goals
 
-**Goals:** corrigir os achados com o lock compatível (somente campos opcionais) e sem dependências novas (COD-007).
+**Goals:** corrigir os achados com o lock compatível (somente campos opcionais) e sem dependências novas (COD-008).
 
 **Non-Goals:** renomear diretórios que mudam somente de maiúsculas; instalar automaticamente um scope novo.
 

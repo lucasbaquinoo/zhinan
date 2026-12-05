@@ -6,13 +6,13 @@ import { serializeLock } from '../domain/lock.js';
 import { CLAUDE_SCOPE } from '../domain/manifest.js';
 import { pathKey } from '../domain/paths.js';
 import { STATES, classifyRemoval, findRetired } from '../domain/plan.js';
-import { declaringScopes, recordFiles, replaceSuperseded, scopesRecording, supersededScopes } from '../domain/records.js';
-import { sanitizeText } from '../domain/text.js';
+import { declaringScopes, movedRecords, recordFiles, replaceSuperseded, scopesRecording, supersededScopes } from '../domain/records.js';
 import { canRename, readLock, readOptional } from '../infra/destination.js';
 import { applyWithProgress } from './apply.js';
 import { staleIncoming } from './incoming.js';
 import { checkWorkingTree, planBlock, planFiles, resolveConflicts, scopeEntry, toWrites, warnRenames } from './install.js';
 import { loadKit } from './kit.js';
+import { warnMoved } from './moved.js';
 
 export async function requireLock(root) {
   const lock = await readLock(root);
@@ -62,23 +62,6 @@ async function findUnplanned(root, lock, kit, affected, planned) {
   return { unshared, moved };
 }
 
-function warnMoved(moved, lock, warn) {
-  const groups = new Map();
-  for (const { scope, path, owners } of moved) {
-    const owner = owners.find((name) => Object.hasOwn(lock.scopes, name)) ?? owners[0];
-    const key = JSON.stringify([scope, owner]);
-    groups.set(key, [...(groups.get(key) ?? []), sanitizeText(path)]);
-  }
-  for (const [key, paths] of groups) {
-    const [scope, owner] = JSON.parse(key);
-    const command = Object.hasOwn(lock.scopes, owner) ? 'update' : 'install';
-    warn(
-      `passaram de ${scope} para ${owner} e continuam registrados em ${scope}: ${paths.join(', ')}. ` +
-        `Rode \`zhinan ${command} ${owner}\` com esta versão`,
-    );
-  }
-}
-
 /** Itens para o que está no lock e não existe mais no kit. */
 async function planRetired(root, lock, kit, scopes, dropped, planned, unshared) {
   const items = [];
@@ -120,7 +103,7 @@ function updatedLock(lock, kit, items, { retired, unshared, moved, affected, sup
     }
   }
   for (const name of kit.resolved) prepared[name] = scopeEntry(kit, name, prepared[name]);
-  const scopes = replaceSuperseded(recordFiles(prepared, items, kit), superseded);
+  const scopes = replaceSuperseded(recordFiles(prepared, items, kit, superseded), superseded);
   const available = [...new Set([...kit.manifest.scopes.keys(), ...Object.keys(scopes)])];
   return { schema: lock.schema, available, scopes };
 }
@@ -156,7 +139,9 @@ export async function update(options) {
 
   await checkWorkingTree(root, { ...options, warn: ui.warn });
   warnRenames(planned, ui.warn);
-  warnMoved(moved, lock, ui.warn);
+  const handled = new Set(planned.flatMap((item) => [item.path, item.renamedFrom]));
+  const leftovers = [...superseded.keys()].filter((name) => !affected.includes(name));
+  warnMoved([...moved, ...movedRecords(lock, leftovers, handled, kit.manifest)], lock, ui.warn);
   ui.showPlan(kit, [...planned, ...retired]);
   if (planOnly) return { verb: 'atualizado', status: 'plan', kit, items: [...planned, ...retired], backupDir: null, snippet: null };
 
