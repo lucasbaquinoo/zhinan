@@ -1,8 +1,12 @@
 {
   "name": "zhinan",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Instala o engineering-kit por scopes, sem quebrar projetos existentes",
-  "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lucasbaquinoo/zhinan-kit.git"
+  },
   "type": "module",
   "bin": { "zhinan": "bin/zhinan.js" },
   "files": ["bin", "src"],

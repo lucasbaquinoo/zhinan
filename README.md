@@ -9,12 +9,23 @@
 - Os agentes distribuídos pressupõem OpenSpec no projeto, Jira (MCP `atlassian`)
   e GitHub (`gh`). A CLI não instala nem configura essas ferramentas.
 
-O pacote ainda não foi publicado. Para usar a partir de um clone:
+## Instalação
+
+O pacote do npm traz somente a CLI; o conteúdo do kit é lido do repositório
+indicado em `--source`, na versão de `--ref`. Na raiz do projeto de destino:
 
 ```sh
-npm link              # disponibiliza o comando `zhinan`
-# ou: node /caminho/para/zhinan-kit/bin/zhinan.js
+npx zhinan install --source https://github.com/lucasbaquinoo/zhinan-kit.git --ref v1.0.0
 ```
+
+Para ter o comando `zhinan` sempre disponível:
+
+```sh
+npm install -g zhinan
+```
+
+Para usar a partir de um clone, rode `npm link` nele ou execute
+`node /caminho/para/zhinan-kit/bin/zhinan.js`.
 
 Em fontes SSH, vale a sua configuração (`GIT_SSH_COMMAND`, `core.sshCommand`
 da configuração global ou do sistema, ou `GIT_SSH`). Exceto com `GIT_SSH`, a
@@ -228,3 +239,7 @@ limites de 500 arquivos e 1 MiB por arquivo. Para lançar uma versão, atualize
 npm run lint
 npm test
 ```
+
+## Licença
+
+[MIT](LICENSE).
