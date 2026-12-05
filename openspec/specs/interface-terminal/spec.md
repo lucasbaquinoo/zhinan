@@ -75,3 +75,10 @@ Abaixo de 60 colunas a CLI SHALL usar banner de uma linha. Sem suporte a Unicode
 #### Scenario: Sem Unicode
 - **WHEN** o ambiente não indica suporte a Unicode
 - **THEN** caixas, marcas e setas usam somente ASCII
+
+### Requirement: Versões no resultado parcial
+O resultado de `update` SHALL mostrar transição de versão somente para os scopes que a execução atualizou.
+
+#### Scenario: claude-md fora da atualização
+- **WHEN** um `update` parcial apenas recompõe o bloco
+- **THEN** `claude-md` não aparece como novo nem com versão nova
