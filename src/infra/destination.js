@@ -63,3 +63,13 @@ export async function gitState(root, gitOptions = {}) {
   if (status.code !== 0) fail(status);
   return status.stdout.length === 0 ? 'clean' : 'dirty';
 }
+
+/**
+ * `next` pode ser o arquivo `previous` com outro nome: é o mesmo arquivo (sistemas que
+ * ignoram maiúsculas) ou só o antigo existe (sistemas que as distinguem).
+ */
+export async function canRename(root, previous, next) {
+  const [before, after] = await Promise.all([inspectPath(root, previous), inspectPath(root, next)]);
+  if (!before) return false;
+  return !after || (before.dev === after.dev && before.ino === after.ino);
+}

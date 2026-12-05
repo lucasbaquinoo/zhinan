@@ -87,7 +87,7 @@ export function createRichPresenter(options) {
       if (kept > 0) parts.push(plural(kept, 'mantido', 'mantidos'));
       if (incoming.length > 0) parts.push(`${glyphs.edited} ${incoming.length} em incoming`);
       let version = '';
-      if (kit.previous) {
+      if (kit.previous && Object.hasOwn(kit.previous, scope)) {
         const next = kit.dropped.includes(scope) ? 'retirado' : kit.version;
         version = `${sanitizeText(kit.previous[scope] ?? 'novo')} ${glyphs.arrow} ${next}  `;
       }
@@ -177,7 +177,7 @@ export function createRichPresenter(options) {
           `backup    ${result.backupDir ?? 'nenhum (nada foi substituído)'}`,
         ]).map((line) => paint('green', line)),
       ]);
-      for (const item of result.items.filter((entry) => entry.state === STATES.RETIRED && entry.action === ACTIONS.RELEASE)) {
+      for (const item of result.items.filter((entry) => entry.state === STATES.RETIRED && entry.action === ACTIONS.RELEASE && !entry.missing)) {
         log(` retirado do kit e mantido no projeto: ${sanitizeText(item.path)}`);
       }
       for (const scope of new Set(result.items.filter((item) => item.action === ACTIONS.INCOMING).map((item) => item.scope))) {
@@ -199,7 +199,7 @@ export function createRichPresenter(options) {
     showRemovalResult({ status, scopes, items, backupDir }) {
       if (status === 'plan') return;
       const removed = items.filter((item) => item.action === ACTIONS.REMOVE).length;
-      const remaining = items.filter((item) => item.action === ACTIONS.RELEASE && item.state !== STATES.MISSING);
+      const remaining = items.filter((item) => item.action === ACTIONS.RELEASE && item.state !== STATES.MISSING && !item.shared);
       const incoming = items.filter((item) => item.action === ACTIONS.INCOMING);
       lines([
         '',

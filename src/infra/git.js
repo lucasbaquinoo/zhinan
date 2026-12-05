@@ -4,7 +4,18 @@ import { GIT_MAX_OUTPUT_BYTES, GIT_TIMEOUT_MS } from '../domain/limits.js';
 
 const INHERITED_TO_DROP = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_NAMESPACE'];
 
-export function gitEnvironment(base = process.env) {
+const PUTTY = /^["']?(?:[^"'\s]*[\\/])?(?:tortoise)?(?:plink|putty)(?:\.exe)?["']?(?:\s|$)/i;
+
+/** Só o OpenSSH entende `-oBatchMode`; a variante declarada vale mais que o nome. */
+function acceptsBatchMode(command, variant) {
+  if (variant && variant !== 'auto') return variant === 'ssh';
+  return !PUTTY.test(command);
+}
+
+/** `sshCommand` e `sshVariant` são a configuração do usuário no git, se houver. */
+export function gitEnvironment(base = process.env, { sshCommand, sshVariant } = {}) {
+  // Mesma precedência do git. Um programa em GIT_SSH pode não aceitar opções do OpenSSH.
+  const ssh = base.GIT_SSH_COMMAND ?? sshCommand ?? (base.GIT_SSH ? undefined : 'ssh');
   const env = {
     ...base,
     LC_ALL: 'C',
@@ -13,7 +24,7 @@ export function gitEnvironment(base = process.env) {
     GIT_ASKPASS: '',
     GCM_INTERACTIVE: 'never',
     SSH_ASKPASS_REQUIRE: 'never',
-    GIT_SSH_COMMAND: `${base.GIT_SSH_COMMAND ?? 'ssh'} -oBatchMode=yes`,
+    ...(ssh !== undefined && acceptsBatchMode(ssh, base.GIT_SSH_VARIANT ?? sshVariant) ? { GIT_SSH_COMMAND: `${ssh} -oBatchMode=yes` } : {}),
     GIT_OPTIONAL_LOCKS: '0',
   };
   for (const name of INHERITED_TO_DROP) delete env[name];
@@ -21,9 +32,9 @@ export function gitEnvironment(base = process.env) {
 }
 
 /** Executa o git sem shell (SEC-012). Resolve com { code, stdout: Buffer, stderr: string }. */
-export function runGit(args, { cwd, gitBin = 'git', timeoutMs = GIT_TIMEOUT_MS, env = process.env } = {}) {
+export function runGit(args, { cwd, gitBin = 'git', timeoutMs = GIT_TIMEOUT_MS, env = process.env, ssh } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(gitBin, args, { cwd, env: gitEnvironment(env), stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(gitBin, args, { cwd, env: gitEnvironment(env, ssh), stdio: ['ignore', 'pipe', 'pipe'] });
     const stdout = [];
     const stderr = [];
     let size = 0;

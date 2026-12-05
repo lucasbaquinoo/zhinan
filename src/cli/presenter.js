@@ -131,7 +131,7 @@ export function createPlainPresenter({ stdout, stderr, ask, json = false, gitOpt
         log(`  ${scope}: ${written} gravado(s), ${kept} mantido(s), ${incoming.length} em incoming${extra}`);
         for (const item of incoming) log(`    nova versão em .zhinan/incoming/: ${sanitizeText(item.path)}`);
       }
-      for (const item of items.filter((entry) => entry.state === STATES.RETIRED && entry.action === ACTIONS.RELEASE)) {
+      for (const item of items.filter((entry) => entry.state === STATES.RETIRED && entry.action === ACTIONS.RELEASE && !entry.missing)) {
         log(`retirado do kit e mantido no projeto, sem gerenciamento: ${sanitizeText(item.path)}`);
       }
       if (backupDir) log(`backup: ${backupDir}`);
@@ -165,7 +165,7 @@ export function createPlainPresenter({ stdout, stderr, ask, json = false, gitOpt
       log(`\nremovido: ${scopes.join(', ')}`);
       const removed = items.filter((item) => item.action === ACTIONS.REMOVE).length;
       log(`  ${removed} item(ns) apagado(s)`);
-      const remaining = items.filter((item) => item.action === ACTIONS.RELEASE && item.state !== STATES.MISSING);
+      const remaining = items.filter((item) => item.action === ACTIONS.RELEASE && item.state !== STATES.MISSING && !item.shared);
       if (remaining.length > 0) log('permanecem no projeto, sem gerenciamento:');
       for (const item of remaining) log(`  ${sanitizeText(item.path)} (${item.state})`);
       for (const item of items.filter((entry) => entry.action === ACTIONS.INCOMING)) {

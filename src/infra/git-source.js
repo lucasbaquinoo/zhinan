@@ -25,8 +25,9 @@ export async function withKitSource({ source, ref, cwd, tmpRoot = tmpdir(), ...g
 
   const dir = await mkdtemp(join(tmpRoot, 'zhinan-src-'));
   try {
+    let ssh;
     const git = async (args, failure) => {
-      const result = await runGit(args, { ...gitOptions, cwd: dir });
+      const result = await runGit(args, { ...gitOptions, ssh, cwd: dir });
       if (result.code !== 0) {
         const detail = clean(result.stderr.split(url).join(recordedSource));
         throw new SourceError(`${failure}${detail ? `: ${detail}` : ''}`);
@@ -35,6 +36,12 @@ export async function withKitSource({ source, ref, cwd, tmpRoot = tmpdir(), ...g
     };
 
     await git(['init', '--quiet', '--bare', '--template=', '.'], 'não foi possível preparar o repositório temporário');
+    // O repositório temporário não tem configuração local: vale só a do usuário (SEC-010).
+    const setting = async (key) => {
+      const result = await runGit(['config', '--get', key], { ...gitOptions, cwd: dir });
+      return result.stdout.toString('utf8').trim() || undefined;
+    };
+    ssh = { sshCommand: await setting('core.sshCommand'), sshVariant: await setting('ssh.variant') };
     const what = parsedRef.kind === 'tag' ? `a tag ${parsedRef.value}` : `o commit ${parsedRef.value}`;
     await git(
       ['fetch', '--quiet', '--depth=1', '--no-tags', '--no-recurse-submodules', '--', url, parsedRef.refspec],

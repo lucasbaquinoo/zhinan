@@ -19,17 +19,16 @@ async function readFragment(reader, scope) {
 }
 
 async function readScopeFiles(reader, manifest, resolved) {
-  const owned = new Set();
+  const all = new Set();
   const files = new Map();
   for (const name of resolved) {
     const { paths } = manifest.scopes.get(name);
     const found = paths.length === 0 ? [] : await reader.readTree(paths);
-    // Um arquivo compartilhado entre scopes pertence ao primeiro, na ordem das dependências.
-    files.set(name, found.filter((file) => !owned.has(file.path)));
-    for (const file of found) owned.add(assertAllowedFile(file.path));
+    files.set(name, found);
+    for (const file of found) all.add(assertAllowedFile(file.path));
   }
-  if (owned.size > MAX_FILES) throw new SourceError(`o kit excede o limite de ${MAX_FILES} arquivos`);
-  assertNoCaseCollisions([...owned]);
+  if (all.size > MAX_FILES) throw new SourceError(`o kit excede o limite de ${MAX_FILES} arquivos`);
+  assertNoCaseCollisions([...all]);
   return files;
 }
 

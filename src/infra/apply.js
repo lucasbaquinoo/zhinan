@@ -29,12 +29,15 @@ async function ignoreWrite(root) {
 async function prepare(root, writes) {
   const prepared = [];
   for (const write of writes) {
-    const stats = await inspectPath(root, write.path);
-    const previous = await readOptional(root, write.path);
+    let stats = await inspectPath(root, write.path);
+    // Numa renomeação, o estado anterior é o do nome antigo.
+    if (write.renameFrom !== undefined) stats = await inspectPath(root, write.renameFrom);
+    const previous = await readOptional(root, write.renameFrom ?? write.path);
     if (write.expected !== undefined && (previous === null ? null : hashOf(previous)) !== write.expected) {
       throw new DestinationError(`${write.path} mudou depois do plano; execute novamente`);
     }
-    if (write.content === null ? previous === null : previous?.equals(write.content)) continue;
+    const unchanged = write.content === null ? previous === null : previous?.equals(write.content);
+    if (unchanged && write.renameFrom === undefined) continue;
     prepared.push({ ...write, previous, mode: stats === null ? undefined : stats.mode & 0o777 });
   }
   return prepared;
@@ -96,6 +99,11 @@ async function restore(root, done) {
     else {
       await writeFile(target, write.previous);
       await chmod(target, write.mode);
+      if (write.renameFrom !== undefined) {
+        const original = join(root, write.renameFrom);
+        await mkdir(dirname(original), { recursive: true });
+        await rename(target, original);
+      }
     }
   }
 }
@@ -138,9 +146,14 @@ export async function applyChanges(root, { writes, lock }, { now = new Date(), b
       if (write.content === null) await rm(target);
       else {
         await directories.ensure(dirname(target));
+        if (write.renameFrom !== undefined) {
+          // Registrado antes da segunda etapa, para a restauração desfazer o nome.
+          await rename(join(root, write.renameFrom), target);
+          done.push(write);
+        }
         await rename(write.staged, target);
       }
-      done.push(write);
+      if (write.renameFrom === undefined) done.push(write);
     }
     await rm(staging, { recursive: true, force: true });
   } catch (error) {
@@ -156,6 +169,7 @@ export async function applyChanges(root, { writes, lock }, { now = new Date(), b
     }
     throw new DestinationError(`falha ao aplicar (${reason}); o estado anterior foi restaurado`);
   }
-  await pruneEmptyParents(root, prepared.filter((write) => write.content === null).map((write) => write.path));
+  const gone = prepared.flatMap((write) => (write.content === null ? [write.path] : (write.renameFrom ?? [])));
+  await pruneEmptyParents(root, gone);
   return { backupDir };
 }

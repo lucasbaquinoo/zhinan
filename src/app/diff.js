@@ -2,12 +2,14 @@ import { CLAUDE_FILE, composeScopes, readBlock } from '../domain/claude-block.js
 import { installedTargets } from '../domain/dependencies.js';
 import { hashOf } from '../domain/hash.js';
 import { CLAUDE_SCOPE } from '../domain/manifest.js';
+import { baselineOf } from '../domain/records.js';
+import { sanitizeText } from '../domain/text.js';
 import { diffContents } from '../infra/diff.js';
 import { readOptional } from '../infra/destination.js';
 import { readIncoming } from './incoming.js';
 import { composeInstalled } from './install.js';
 import { loadKit } from './kit.js';
-import { lockSource, requireLock } from './update.js';
+import { lockSource, requireLock, stillDistributed } from './update.js';
 
 const asText = (content) => (content === '' ? Buffer.alloc(0) : Buffer.from(`${content}\n`));
 
@@ -18,6 +20,8 @@ async function readLocal(root, scope, path) {
   return block === null ? null : Buffer.from(block);
 }
 
+const withoutCarriage = (content) => content.toString('latin1').replace(/\r\n/g, '\n');
+
 /** Compara o arquivo do projeto com `other` (null = não existe no kit). */
 async function compare({ scope, path, local, other, against, note }, gitOptions) {
   const isBlock = scope === CLAUDE_SCOPE;
@@ -27,7 +31,8 @@ async function compare({ scope, path, local, other, against, note }, gitOptions)
   };
   if (local !== null && other !== null && local.equals(other)) return null;
   const text = await diffContents(path, shape(local), shape(other), gitOptions);
-  const notes = [note, local === null ? 'ausente no projeto' : null].filter(Boolean);
+  const endings = local !== null && other !== null && withoutCarriage(local) === withoutCarriage(other);
+  const notes = [note, local === null ? 'ausente no projeto' : null, endings ? 'difere somente no fim de linha (CRLF/LF)' : null].filter(Boolean);
   return { scope, path, against, notes, text };
 }
 
@@ -45,12 +50,23 @@ async function diffWithRef(options, lock, selected) {
   for (const scope of selected) {
     const paths = new Set([...Object.keys(lock.scopes[scope].files), ...(kit.files.get(scope) ?? []).map((file) => file.path)]);
     if (scope === CLAUDE_SCOPE) paths.add(CLAUDE_FILE);
+    // Nome que só mudou de maiúsculas: uma comparação, sob o nome novo.
+    const renamed = new Map();
+    for (const path of Object.keys(lock.scopes[scope].files)) {
+      const target = scope === CLAUDE_SCOPE ? null : await stillDistributed(root, kit, path);
+      if (target === null || target === path) continue;
+      renamed.set(target, path);
+      paths.delete(path);
+      paths.add(target);
+    }
     for (const path of paths) {
       let other = kit.catalog.get(path) ?? null;
       if (scope === CLAUDE_SCOPE) other = dropped.includes(scope) ? null : Buffer.from(composeInstalled(kit, lock, dropped));
-      const local = await readLocal(root, scope, path);
+      const previous = renamed.get(path);
+      const local = (await readLocal(root, scope, path)) ?? (previous ? await readLocal(root, scope, previous) : null);
       if (local === null && other === null) continue;
-      const note = other === null ? 'retirado do kit nesta versão' : null;
+      let note = other === null ? 'retirado do kit nesta versão' : null;
+      if (previous) note = `renomeado de ${sanitizeText(previous)}`;
       entries.push(await compare({ scope, path, local, other, note, against: `versão ${kit.ref}` }, gitOptions));
     }
   }
@@ -62,8 +78,7 @@ async function diffInstalled(options, lock, selected) {
   const { root, gitOptions } = options;
   const entries = [];
   const fetched = new Map();
-  const installedVersion = async (scope, path) => {
-    const { commit, source } = lock.scopes[scope];
+  const installedVersion = async ({ commit, source }, path) => {
     const from = options.source ?? source;
     const key = JSON.stringify([from, commit]);
     if (!fetched.has(key)) {
@@ -86,8 +101,9 @@ async function diffInstalled(options, lock, selected) {
       const other =
         scope === CLAUDE_SCOPE
           ? Buffer.from(composeScopes(new Map(Object.entries(lock.scopes)), lock.available))
-          : await installedVersion(scope, path);
-      entries.push(await compare({ scope, path, local, other, against: `versão instalada ${lock.scopes[scope].version}` }, gitOptions));
+          : await installedVersion(baselineOf(lock.scopes[scope], record), path);
+      const version = record.commit ? `(commit ${record.commit.slice(0, 7)})` : lock.scopes[scope].version;
+      entries.push(await compare({ scope, path, local, other, against: `versão instalada ${version}` }, gitOptions));
     }
   }
   return entries;
@@ -98,5 +114,6 @@ export async function diff(options) {
   const lock = await requireLock(options.root);
   const selected = installedTargets(lock, options.scopes);
   const entries = options.ref === undefined ? await diffInstalled(options, lock, selected) : await diffWithRef(options, lock, selected);
-  return entries.filter(Boolean);
+  // Um arquivo compartilhado aparece uma vez.
+  return [...new Map(entries.filter(Boolean).map((entry) => [entry.path, entry])).values()];
 }
