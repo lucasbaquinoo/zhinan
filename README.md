@@ -16,6 +16,10 @@ npm link              # disponibiliza o comando `zhinan`
 # ou: node /caminho/para/zhinan-kit/bin/zhinan.js
 ```
 
+Em fontes SSH, vale a sua configuração (`GIT_SSH_COMMAND`, `core.sshCommand`
+da configuração global ou do sistema, ou `GIT_SSH`). Exceto com `GIT_SSH`, a
+conexão é feita em modo não interativo.
+
 ## Confie na fonte
 
 O que o kit entrega vira instrução para agentes com acesso a Bash. Use somente
@@ -82,13 +86,20 @@ opções do `install` e segue as mesmas regras de plano, confirmação, conflito
   que deixaram de valer são apagadas.
 - Arquivo retirado do kit é apagado, com backup, se estiver intacto. Se foi
   editado ou não foi instalado pela CLI, permanece e deixa de ser gerenciado.
+- Se o kit mudar somente maiúsculas no nome, o arquivo não é apagado; o que a
+  CLI instalou passa a usar o nome novo, com as suas edições.
+- Quando um scope renomeado é instalado, quem exigia o antigo passa a exigir o
+  novo.
+- Arquivo que passou para um scope fora da execução, por exemplo em um scope
+  renomeado, continua registrado e há um aviso com o scope a instalar.
+- Um arquivo declarado por vários scopes só é apagado quando nenhum outro o usa.
 - Um arquivo que você mantém no lugar do arquivo do kit continua sendo um
   conflito: a cada atualização vale a política, e sem terminal é preciso
   `--on-conflict`.
 
 ### `diff`
 
-Não altera nada. Compara cada arquivo com a pendência em `.zhinan/incoming/`,
+Não altera nada. Avisa quando a diferença é somente de fim de linha. Compara cada arquivo com a pendência em `.zhinan/incoming/`,
 quando houver, ou com a versão instalada; com `--ref`, com aquela versão. A
 fonte só é acessada quando a comparação precisa dela. Sem diferenças, informa e
 termina com código `0`.
