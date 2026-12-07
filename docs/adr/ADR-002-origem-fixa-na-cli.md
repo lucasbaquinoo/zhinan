@@ -1,6 +1,6 @@
 # ADR-002: Origem e versão do kit fixas na CLI
 
-- **Status:** proposta (requer aprovação humana)
+- **Status:** aceita (aprovada pelo responsável em 2026-12-07, incluindo o desvio de SEC-031)
 - **Data:** 2026-12-05
 - **Decisores:** a definir
 - **Ticket:** sem ticket; change `remover-source-e-ref`
