@@ -5,7 +5,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/lucasbaquinoo/zhinan-kit.git"
+    "url": "git+https://github.com/lucasbaquinoo/zhinan.git"
   },
   "type": "module",
   "bin": { "zhinan": "bin/zhinan.js" },
