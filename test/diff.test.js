@@ -58,41 +58,20 @@ test('diff: arquivo apagado do projeto aparece como ausente', async (t) => {
   assert.match(result.stdout, /^\+# Padrões v1$/m);
 });
 
-test('diff --ref: compara com a versão pedida, incluindo arquivos novos e retirados', async (t) => {
-  const kit = setup(t);
-  await kit.install('docs');
-  kit.releaseV2({ changes: { 'docs/standards/novo.md': 'novo\n' } });
-  const before = kit.snapshot();
-
-  const result = await diff(kit, 'docs', '--ref', 'v2');
-
-  assert.equal(result.code, 0, result.stderr);
-  assert.match(result.stdout, /^\+# Padrões v2$/m);
-  assert.match(result.stdout, /codigo\.md \(comparado com versão v2, retirado do kit nesta versão\)/);
-  assert.match(result.stdout, /novo\.md \(comparado com versão v2, ausente no projeto\)/);
-  assert.deepEqual(kit.snapshot(), before);
-
-  const same = await diff(kit, '--ref', 'v1');
-  assert.match(same.stderr, /sem diferenças/);
-});
-
-test('diff: o bloco do CLAUDE.md é comparado sem a fonte e com --ref', async (t) => {
+test('diff: o bloco do CLAUDE.md é comparado sem a fonte', async (t) => {
   const kit = setup(t);
   kit.write({ 'CLAUDE.md': '# meu\n' });
   await kit.install('docs', 'claude-md');
   const original = kit.read('CLAUDE.md');
   writeFileSync(join(kit.project, 'CLAUDE.md'), original.replace('## Padrões', '## Meus padrões'));
-  kit.releaseV2({ changes: { 'claude/docs.md': '## Padrões novos\n' } });
-
-  const byRef = await diff(kit, 'claude-md', '--ref', 'v2');
-  assert.match(byRef.stdout, /^\+## Padrões novos$/m);
-  assert.doesNotMatch(byRef.stdout, /# meu/);
-
   rmSync(kit.repo.dir, { recursive: true });
+
   const offline = await diff(kit, 'claude-md');
+
   assert.equal(offline.code, 0, offline.stderr);
   assert.match(offline.stdout, /^-## Meus padrões$/m);
   assert.match(offline.stdout, /^\+## Padrões$/m);
+  assert.doesNotMatch(offline.stdout, /# meu/);
 });
 
 test('diff: fonte indisponível quando necessária é erro', async (t) => {
@@ -100,26 +79,42 @@ test('diff: fonte indisponível quando necessária é erro', async (t) => {
   await kit.install('docs');
   kit.edit(README);
   rmSync(kit.repo.dir, { recursive: true });
-  for (const args of [[], ['--ref', 'v1']]) {
-    const result = await diff(kit, ...args);
-    assert.equal(result.code, 1);
-    assert.match(result.stderr, /não foi possível obter/);
-    assert.equal(result.stdout, '');
+  const result = await diff(kit);
+  assert.equal(result.code, 1);
+  assert.match(result.stderr, /não foi possível obter/);
+  assert.equal(result.stdout, '');
+});
+
+test('diff: fonte adulterada no lock é recusada sem executá-la', async (t) => {
+  const kit = setup(t);
+  await kit.install('docs');
+  kit.edit(README);
+  for (const source of ['ext::sh -c "touch invadido"', '--upload-pack=touch', 'http://example.invalid/k.git']) {
+    const lock = kit.lock();
+    lock.scopes.docs.source = source;
+    kit.write({ '.zhinan/lock.json': JSON.stringify(lock) });
+    const before = kit.snapshot();
+
+    const result = await diff(kit);
+
+    assert.equal(result.code, 1, source);
+    assert.match(result.stderr, /fonte não permitida/);
+    assert.deepEqual(kit.snapshot(), before);
   }
 });
 
 test('diff: sequências de controle do projeto e do kit são removidas', async (t) => {
   const kit = setup(t);
   await kit.install('docs');
-  kit.edit(README, 'meu \u001b[2J\u001b]0;x\u0007‮ fim\n');
+  kit.edit(README, 'meu \u001b[2J\u001b]0;x\u0007\u202e fim\n');
   kit.releaseV2({ changes: { [README]: '# kit \u001b[31mvermelho\n' } });
+  assert.equal((await kit.update(['--yes'])).code, 0);
 
-  for (const args of [[], ['--ref', 'v2']]) {
-    const result = await diff(kit, ...args);
-    assert.equal(result.code, 0, result.stderr);
-    assert.doesNotMatch(result.stdout, /[\u001b\u0007‮]/);
-    assert.match(result.stdout, /fim/);
-  }
+  const result = await diff(kit);
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.doesNotMatch(result.stdout, /[\u001b\u0007\u202e]/);
+  assert.match(result.stdout, /vermelho/);
 });
 
 test('diff: scope não instalado e mais de um scope são erros', async (t) => {

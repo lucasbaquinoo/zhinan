@@ -15,22 +15,26 @@ import { createUi, themes } from './ui.js';
 
 export const USAGE = `uso: zhinan <comando>
 
-  list    --source <repo> --ref <tag|commit>
-  claude  [scope...] --source <repo> --ref <tag|commit>
-  install [scope...] --source <repo> --ref <tag|commit>
-          [--plan] [--yes] [--on-conflict=${CONFLICT_FLAGS.join('|')}] [--allow-dirty] [--json]
-  update  [scope...] --ref <tag|commit> [--source <repo>]
-          [mesmas opções de install]
-  diff    [scope] [--ref <tag|commit>] [--source <repo>]
+  list
+  claude  [scope...]
+  install [scope...] [--plan] [--yes] [--on-conflict=${CONFLICT_FLAGS.join('|')}]
+          [--allow-dirty] [--json]
+  update  [scope...] [mesmas opções de install]
+  diff    [scope]
   remove  <scope> [--cascade] [--plan] [--yes]
   status
   doctor
 
-  --plain  em qualquer comando: texto simples, sem cor, desenho ou animação`;
+  --plain  em qualquer comando: texto simples, sem cor, desenho ou animação
 
-const SOURCE_OPTIONS = { source: { type: 'string' }, ref: { type: 'string' } };
+O kit vem do repositório oficial, na versão desta CLI. Para outra versão: npx zhinan@X.Y.Z <comando>`;
+
+const REMOVED_OPTION = /^--(?:source|ref)(?:=|$)/;
+// A mensagem não repete o valor informado, que pode conter credenciais (SEC-025).
+const REMOVED_MESSAGE =
+  '--source e --ref foram removidas: o kit vem do repositório oficial, na versão da CLI. Para outra versão, use `npx zhinan@X.Y.Z <comando>`';
+
 const INSTALL_OPTIONS = {
-  ...SOURCE_OPTIONS,
   plan: { type: 'boolean' },
   yes: { type: 'boolean' },
   'on-conflict': { type: 'string' },
@@ -47,17 +51,6 @@ function parse(args, options, { positionals = true } = {}) {
     if (error.code?.startsWith('ERR_PARSE_ARGS')) throw new UsageError(error.message);
     throw error;
   }
-}
-
-function requireOptions(values, ...names) {
-  for (const name of names) {
-    if (values[name] === undefined) throw new UsageError(`parâmetro obrigatório ausente: --${name}`);
-  }
-}
-
-function requireSource(values) {
-  requireOptions(values, 'source', 'ref');
-  return { source: values.source, ref: values.ref };
 }
 
 /** Interatividade exigida por comandos que alteram o projeto. */
@@ -95,15 +88,15 @@ function changeOptions(values, positionals, io) {
 
 const COMMANDS = {
   async list(args, io) {
-    const { values } = parse(args, SOURCE_OPTIONS, { positionals: false });
-    const kit = await loadKit({ ...requireSource(values), cwd: io.cwd, gitOptions: io.gitOptions });
+    parse(args, {}, { positionals: false });
+    const kit = await loadKit({ ...io.origin(), cwd: io.cwd, gitOptions: io.gitOptions });
     createUi(io).showList(kit);
   },
 
   async claude(args, io) {
-    const { values, positionals } = parse(args, SOURCE_OPTIONS);
+    const { positionals } = parse(args, {});
     const kit = await loadKit(
-      { ...requireSource(values), cwd: io.cwd, gitOptions: io.gitOptions },
+      { ...io.origin(), cwd: io.cwd, gitOptions: io.gitOptions },
       { requested: positionals.length > 0 ? positionals : null },
     );
     const snippet = composeFragments(kit.resolved.map((name) => kit.fragments.get(name)));
@@ -114,26 +107,24 @@ const COMMANDS = {
 
   async install(args, io) {
     const { values, positionals } = parse(args, INSTALL_OPTIONS);
-    const source = requireSource(values);
     if (positionals.length === 0 && (!io.interactive || values.json)) {
       throw new UsageError('informe ao menos um scope; veja `zhinan list`');
     }
     const options = changeOptions(values, positionals, io);
     options.ui.banner();
-    options.ui.showResult(await install({ ...source, ...options }));
+    options.ui.showResult(await install({ ...io.origin(), ...options }));
   },
 
   async update(args, io) {
     const { values, positionals } = parse(args, INSTALL_OPTIONS);
-    requireOptions(values, 'ref');
     const options = changeOptions(values, positionals, io);
-    options.ui.showResult(await update({ source: values.source, ref: values.ref, ...options }));
+    options.ui.showResult(await update({ ...io.origin(), ...options }));
   },
 
   async diff(args, io) {
-    const { values, positionals } = parse(args, SOURCE_OPTIONS);
+    const { positionals } = parse(args, {});
     if (positionals.length > 1) throw new UsageError('diff aceita no máximo um scope');
-    const entries = await diff({ ...values, root: io.cwd, scopes: positionals, gitOptions: io.gitOptions });
+    const entries = await diff({ root: io.cwd, scopes: positionals, gitOptions: io.gitOptions });
     createUi(io).showDiff(entries);
   },
 
@@ -189,6 +180,7 @@ export async function run(argv, context) {
     return 0;
   }
   try {
+    if (argv.some((arg) => REMOVED_OPTION.test(arg))) throw new UsageError(REMOVED_MESSAGE);
     if (!Object.hasOwn(COMMANDS, command)) throw new UsageError(`comando desconhecido: ${command}`);
     return (await COMMANDS[command](args, io)) ?? 0;
   } catch (error) {

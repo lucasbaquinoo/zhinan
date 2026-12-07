@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitEnvironment } from '../src/infra/git.js';
-import { tempDir, writeFiles, zhinan } from './support/fixtures.js';
+import { originAt, tempDir, writeFiles, zhinan } from './support/fixtures.js';
 import { baseFiles, baseManifest, setup } from './support/ciclo.js';
 
 const README = 'docs/standards/README.md';
@@ -56,7 +56,7 @@ test('renomeação só de maiúsculas: install de versão nova não deixa dois r
   await kit.install('docs');
   release();
 
-  const result = await kit.run(['install', 'docs', ...kit.from('v2'), '--yes']);
+  const result = await kit.run(['install', 'docs', '--yes'], kit.at('v2'));
 
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(names(kit), ['foo.md']);
@@ -103,7 +103,7 @@ test('compartilhado: install de um não faz o outro parecer editado', async (t) 
   await kit.install('b');
   kit.repo.release(shared(scopes, { 'docs/x.md': 'x v2\n' }), 'v2');
 
-  await kit.run(['install', 'a', ...kit.from('v2'), '--yes']);
+  await kit.run(['install', 'a', '--yes'], kit.at('v2'));
 
   assert.equal(kit.lock().scopes.b.files['docs/x.md'].hash, kit.lock().scopes.a.files['docs/x.md'].hash);
   assert.doesNotMatch((await kit.run(['status'])).stdout, /editado/);
@@ -135,7 +135,7 @@ test('scope renomeado: arquivos seguem registrados e passam ao novo dono', async
   assert.ok(kit.lock().scopes.docs.files[README]);
   assert.match(updated.stderr, /zhinan install standards/);
 
-  const installed = await kit.run(['install', 'standards', ...kit.from('v2'), '--yes']);
+  const installed = await kit.run(['install', 'standards', '--yes'], kit.at('v2'));
 
   assert.equal(installed.code, 0, installed.stderr);
   assert.equal(kit.read(README), '# Padrões v2\n');
@@ -160,10 +160,10 @@ test('arquivo movido para scope não instalado: continua registrado e é avisado
 test('install repetido apaga a pendência que deixou de valer', async (t) => {
   const kit = setup(t);
   kit.write({ [README]: 'meu\n' });
-  await kit.run(['install', 'docs', ...kit.from('v1'), '--yes', '--on-conflict=new']);
+  await kit.run(['install', 'docs', '--yes', '--on-conflict=new']);
   kit.releaseV2({ remove: [] });
 
-  await kit.run(['install', 'docs', ...kit.from('v2'), '--yes', '--on-conflict=backup']);
+  await kit.run(['install', 'docs', '--yes', '--on-conflict=backup'], kit.at('v2'));
 
   assert.equal(kit.read(`.zhinan/incoming/${README}`), undefined);
 });
@@ -177,7 +177,7 @@ for (const fragment of ['a\n<!-- zhinan:end -->\nb', 'a\u001B[2Jb']) {
     kit.write({ '.zhinan/lock.json': JSON.stringify(lock) });
     const before = kit.snapshot();
 
-    const result = await kit.run(['install', 'claude-md', ...kit.from('v1'), '--yes']);
+    const result = await kit.run(['install', 'claude-md', '--yes']);
 
     assert.equal(result.code, 1);
     assert.match(result.stderr, /lock\.json inválido/);
@@ -193,7 +193,7 @@ async function sshCall(t, configure) {
   chmodSync(join(dir, 'fake-ssh'), 0o755);
   const env = { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_GLOBAL: join(dir, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1' };
   configure({ env, dir, program: join(dir, 'fake-ssh') });
-  const result = await zhinan(dir, ['list', '--source', 'ssh://git@example.invalid/kit.git', '--ref', 'v1'], { gitOptions: { env } });
+  const result = await zhinan(dir, ['list'], { ...originAt('ssh://git@example.invalid/kit.git'), gitOptions: { env } });
   assert.equal(result.code, 1);
   return readFileSync(log, 'utf8');
 }
@@ -237,7 +237,7 @@ test('update parcial no terminal não mostra claude-md como novo', async (t) => 
   const out = [];
   terminal.stderr = { isTTY: true, columns: 100, write: (text) => out.push(text) };
 
-  const result = await kit.run(['update', 'docs', '--ref', 'v2', '--yes'], { stderr: terminal.stderr, env: { LANG: 'C.UTF-8', TERM: 'xterm' } });
+  const result = await kit.run(['update', 'docs', '--yes'], { ...kit.at('v2'), stderr: terminal.stderr, env: { LANG: 'C.UTF-8', TERM: 'xterm' } });
 
   assert.equal(result.code, 0);
   const text = out.join('').replace(/\u001B\[[0-9;]*m/g, '');
@@ -262,7 +262,7 @@ test('scope renomeado instalado sem update: o bloco não duplica o fragmento', a
   const { docs, 'claude-md': block } = baseManifest().scopes;
   kit.releaseV2({ manifest: { scopes: { standards: docs, 'claude-md': block } }, changes: { 'docs/standards/codigo.md': '# Código v2\n' }, remove: [] });
 
-  const result = await kit.run(['install', 'standards', ...kit.from('v2'), '--yes']);
+  const result = await kit.run(['install', 'standards', '--yes'], kit.at('v2'));
 
   assert.equal(result.code, 0, result.stderr);
   assert.equal(kit.read('CLAUDE.md').match(/^## Padrões/gm).length, 1);
@@ -280,7 +280,7 @@ test('scope renomeado e assumido: quem o exigia continua protegendo o novo dono'
   await kit.install('agents');
   const { docs, agents } = baseManifest().scopes;
   kit.releaseV2({ manifest: { scopes: { standards: docs, agents: { ...agents, requires: ['standards'] } } }, remove: [] });
-  assert.equal((await kit.run(['install', 'standards', ...kit.from('v2'), '--yes'])).code, 0);
+  assert.equal((await kit.run(['install', 'standards', '--yes'], kit.at('v2'))).code, 0);
 
   const result = await kit.run(['remove', 'standards', '--yes']);
 
@@ -304,7 +304,7 @@ test('scope renomeado com um arquivo retirado: fragmento antigo sai e a sobra fi
   await kit.install('docs', 'claude-md');
   kit.releaseV2(renamedKit({ 'claude/docs.md': '## Padrões novos\n' }, ['docs/standards/codigo.md']));
 
-  const result = await kit.run(['install', 'standards', ...kit.from('v2'), '--yes']);
+  const result = await kit.run(['install', 'standards', '--yes'], kit.at('v2'));
 
   assert.equal(result.code, 0, result.stderr);
   assert.equal(headings(kit), 1);
@@ -356,16 +356,6 @@ test('remover um scope não afeta a pendência nem o gerenciamento do compartilh
   assert.doesNotMatch(result.stderr, /sem gerenciamento/);
 });
 
-test('diff --ref trata mudança de maiúsculas como renomeação', async (t) => {
-  const { kit, release } = renamed(t);
-  await kit.install('docs');
-  release();
-
-  const result = await kit.run(['diff', '--ref', 'v2']);
-
-  assert.doesNotMatch(result.stdout, /retirado do kit[\s\S]*foo v1|^-foo v1$/im);
-});
-
 test('ssh: PuTTY e variantes não OpenSSH não recebem opções', () => {
   assert.equal(gitEnvironment({}, { sshCommand: 'plink.exe -i k.ppk' }).GIT_SSH_COMMAND, undefined);
   assert.equal(gitEnvironment({}, { sshCommand: '"C:/PuTTY/plink.exe" -i k.ppk' }).GIT_SSH_COMMAND, undefined);
@@ -387,7 +377,7 @@ test('renomeação vinda de outra fonte no update', async (t) => {
   const mirror = tempDir(t);
   kit.repo.git('clone', '--quiet', '--bare', kit.repo.dir, mirror);
 
-  const result = await kit.run(['update', '--source', mirror, '--ref', 'v2', '--yes']);
+  const result = await kit.run(['update', '--yes'], originAt(mirror, 'v2'));
 
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(names(kit), ['foo.md']);
@@ -427,7 +417,8 @@ test('nome novo ocupado depois do plano não é sobrescrito', async (t) => {
   writeFiles(probe, { A: '1', a: '2' });
   if (readdirSync(probe).length !== 2) return t.skip('sistema de arquivos que ignora maiúsculas');
 
-  const result = await kit.run(['update', '--ref', 'v2'], {
+  const result = await kit.run(['update'], {
+    ...kit.at('v2'),
     answers: [],
     ask: async () => {
       kit.write({ [NEW]: 'do usuário\n' });
@@ -461,7 +452,7 @@ test('install de scope dividido avisa sobre o que ficou para trás', async (t) =
   const scopes = { standards: { ...docs, paths: [README] }, extra: scope('docs/standards/codigo.md') };
   kit.releaseV2({ manifest: { scopes }, changes: { 'claude/commands.md': undefined }, remove: [] });
 
-  const result = await kit.run(['install', 'standards', ...kit.from('v2'), '--yes']);
+  const result = await kit.run(['install', 'standards', '--yes'], kit.at('v2'));
 
   assert.equal(result.code, 0, result.stderr);
   assert.match(result.stderr, /zhinan install extra/);

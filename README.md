@@ -11,48 +11,56 @@
 
 ## Instalação
 
-O pacote do npm traz somente a CLI; o conteúdo do kit é lido do repositório
-indicado em `--source`, na versão de `--ref`. Na raiz do projeto de destino:
+Na raiz do projeto de destino:
 
 ```sh
-npx zhinan install --source https://github.com/lucasbaquinoo/zhinan-kit.git --ref v1.0.0
+npx zhinan@latest install
 ```
 
-Para ter o comando `zhinan` sempre disponível:
+O pacote do npm traz somente a CLI. O conteúdo do kit é lido do
+[repositório oficial](https://github.com/lucasbaquinoo/zhinan-kit), na tag
+`v<versão da CLI>`. A versão do kit é, portanto, a versão do pacote executado:
 
 ```sh
-npm install -g zhinan
+npx zhinan@latest install     # a mais recente
+npx zhinan@2.0.0 install      # uma versão específica
 ```
 
-Para usar a partir de um clone, rode `npm link` nele ou execute
-`node /caminho/para/zhinan-kit/bin/zhinan.js`.
+Sem `@latest` ou `@X.Y.Z`, o `npx` pode usar uma cópia local antiga. Para ter o
+comando `zhinan` sempre disponível, rode `npm install -g zhinan`; a versão fica
+fixa até você atualizar com `npm install -g zhinan@latest`. Os exemplos abaixo
+usam `zhinan`.
 
-Em fontes SSH, vale a sua configuração (`GIT_SSH_COMMAND`, `core.sshCommand`
-da configuração global ou do sistema, ou `GIT_SSH`). Exceto com `GIT_SSH`, a
-conexão é feita em modo não interativo.
+Vale a sua configuração do git, como proxy, certificados e reescrita de URLs
+(`url.<base>.insteadOf`). Em fontes SSH (reescrita ou registrada no lock), vale
+`GIT_SSH_COMMAND`, `core.sshCommand` da configuração global ou do sistema, ou
+`GIT_SSH`. Exceto com `GIT_SSH`, a conexão é feita em modo não interativo.
+
+> **Vindo da 1.x:** `--source` e `--ref` foram removidas. Troque
+> `zhinan <comando> --source <repo> --ref vX.Y.Z` por `npx zhinan@X.Y.Z <comando>`
+> (a partir da 2.0.0). Fork, kit privado, clone local e commit específico não são
+> mais suportados; quem depende deles pode continuar em `zhinan@1.0.0`. Projetos
+> instalados de outra fonte passam para a oficial no próximo `install` ou
+> `update`, com aviso.
 
 ## Confie na fonte
 
-O que o kit entrega vira instrução para agentes com acesso a Bash. Use somente
-fontes em que você confia, fixe a versão, leia o plano e revise o diff antes de
-fazer commit. Uma tag pode ser movida; para reprodutibilidade, use o hash
-completo do commit.
+O que o kit entrega vira instrução para agentes com acesso a Bash. Leia o plano
+e revise o diff antes de fazer commit. Para repetir uma instalação, use
+`npx zhinan@X.Y.Z`; o lock registra a tag e o commit instalados.
 
 ## Comandos
 
-Execute na raiz do projeto de destino. `--source` aceita URL HTTPS ou SSH, ou um
-caminho local. `--ref` é o nome de uma tag ou o hash completo de um commit;
-branches não são aceitas. Os dois são obrigatórios em `list`, `claude` e
-`install`; nos demais comandos, veja [Depois de instalar](#depois-de-instalar).
+Execute na raiz do projeto de destino.
 
 ```sh
 zhinan                       # abertura e uso
-zhinan install --source <repo> --ref <tag>   # escolhe os scopes no terminal
-zhinan list --source <repo> --ref <tag>
-zhinan install docs agents --source <repo> --ref <tag>
-zhinan install commands --source <repo> --ref <tag> --plan
-zhinan install docs agents --source <repo> --ref <tag> --yes --on-conflict=skip --json
-zhinan claude docs commands --source <repo> --ref <tag>
+zhinan install               # escolhe os scopes no terminal
+zhinan list
+zhinan install docs agents
+zhinan install commands --plan
+zhinan install docs agents --yes --on-conflict=skip --json
+zhinan claude docs commands
 zhinan status
 ```
 
@@ -71,26 +79,24 @@ O código de saída é `0` em sucesso e `1` em erro, recusa ou cancelamento.
 ## Depois de instalar
 
 ```sh
-zhinan update --ref <tag> --plan
-zhinan update --ref <tag> --yes --on-conflict=skip
-zhinan update agents --ref <tag> --source <repo>
+npx zhinan@latest update --plan
+npx zhinan@latest update --yes --on-conflict=skip
+npx zhinan@latest update agents
 zhinan diff
-zhinan diff agents --ref <tag>
+zhinan diff agents
 zhinan remove commands
 zhinan remove docs --cascade --yes
 zhinan doctor
 ```
 
-A fonte vem do lock; use `--source` para trocá-la, quando os scopes vieram de
-fontes diferentes ou quando a URL exigia um token (credenciais não são
-gravadas).
-
 ### `update`
 
-Leva os scopes indicados, ou todos os instalados, à versão de `--ref`
-(obrigatório), junto com suas dependências, inclusive as novas. Aceita as mesmas
-opções do `install` e segue as mesmas regras de plano, confirmação, conflito,
-árvore suja e backup. Voltar para uma versão anterior é permitido.
+Leva os scopes indicados, ou todos os instalados, à versão da CLI executada,
+junto com suas dependências, inclusive as novas. Aceita as mesmas opções do
+`install` e segue as mesmas regras de plano, confirmação, conflito, árvore suja
+e backup. Para voltar a uma versão anterior, execute aquela versão; atenção: uma
+CLI antiga, em cache ou global, também volta a versão, e o plano mostra a
+transição.
 
 - Arquivo editado por você nunca é sobrescrito sem `--on-conflict=backup`: a
   versão nova vai para `.zhinan/incoming/`. As pendências dos scopes atualizados
@@ -110,10 +116,11 @@ opções do `install` e segue as mesmas regras de plano, confirmação, conflito
 
 ### `diff`
 
-Não altera nada. Avisa quando a diferença é somente de fim de linha. Compara cada arquivo com a pendência em `.zhinan/incoming/`,
-quando houver, ou com a versão instalada; com `--ref`, com aquela versão. A
-fonte só é acessada quando a comparação precisa dela. Sem diferenças, informa e
-termina com código `0`.
+Não altera nada. Compara cada arquivo com a pendência em `.zhinan/incoming/`,
+quando houver, ou com a versão instalada, lida da fonte e do commit registrados
+no lock. A fonte só é acessada quando a comparação precisa dela. Sem diferenças,
+informa e termina com código `0`. Avisa quando a diferença é somente de fim de
+linha. Para ver o que outra versão mudaria, use `npx zhinan@X.Y.Z update --plan`.
 
 ### `remove`
 
@@ -155,7 +162,7 @@ perguntado.
 | `LC_ALL`, `LC_CTYPE` ou `LANG` sem `UTF-8` | caixas, marcas e setas em ASCII |
 
 ```sh
-zhinan install docs --source <repo> --ref <tag> --plain
+zhinan install docs --plain
 NO_COLOR=1 zhinan status
 ```
 
@@ -220,7 +227,7 @@ O `kit.json` declara os scopes:
 ```json
 {
   "schema": 1,
-  "version": "1.0.0",
+  "version": "2.0.0",
   "scopes": {
     "docs": { "description": "Padrões", "paths": ["docs/standards"], "onConflict": "skip", "claude": "claude/docs.md" },
     "claude-md": { "description": "Bloco no CLAUDE.md", "type": "claude-block" }
@@ -230,8 +237,16 @@ O `kit.json` declara os scopes:
 
 `paths` aceita arquivos ou diretórios, sem globs, somente em `docs/`,
 `.claude/agents/` e `.claude/commands/`. Links simbólicos são recusados, com
-limites de 500 arquivos e 1 MiB por arquivo. Para lançar uma versão, atualize
-`version` e crie uma tag.
+limites de 500 arquivos e 1 MiB por arquivo.
+
+Para lançar uma versão, mesmo que só o kit tenha mudado:
+
+1. defina a mesma `version` em `package.json` e `kit.json`;
+2. crie e envie a tag `vX.Y.Z`;
+3. só então publique no npm.
+
+Sem a tag, a versão publicada não consegue obter o kit. Não mova tags já
+publicadas.
 
 ## Desenvolvimento
 
@@ -239,6 +254,9 @@ limites de 500 arquivos e 1 MiB por arquivo. Para lançar uma versão, atualize
 npm run lint
 npm test
 ```
+
+A CLI de um clone busca o kit na tag do repositório oficial; mudanças locais no
+kit são exercitadas pelos testes, que injetam um repositório local.
 
 ## Licença
 

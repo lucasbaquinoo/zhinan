@@ -1,6 +1,6 @@
 # ADR-001: Fonte git, lockfile local e CLI sem dependências
 
-- **Status:** proposta
+- **Status:** proposta; origem e versão revisadas pelo [ADR-002](ADR-002-origem-fixa-na-cli.md)
 - **Data:** 2026-12-03
 - **Decisores:** a definir (requer aprovação humana)
 - **Ticket:** sem ticket; change `criar-cli-de-escopos`

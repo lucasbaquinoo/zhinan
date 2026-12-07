@@ -6,16 +6,17 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { createPrompter } from '../src/cli/prompt.js';
-import { baseFiles, baseManifest, createKitRepo, initGit, snapshot, tempDir, writeFiles, zhinan } from './support/fixtures.js';
+import { baseFiles, baseManifest, createKitRepo, initGit, originAt, snapshot, tempDir, writeFiles, zhinan } from './support/fixtures.js';
 
-const BIN = fileURLToPath(new URL('../bin/zhinan.js', import.meta.url));
+const BIN = fileURLToPath(new URL('./support/bin.js', import.meta.url));
 const BEGIN = '<!-- zhinan:begin -->';
 
 function setup(t, files) {
   const repo = createKitRepo(t, files);
   const project = tempDir(t, 'zhinan-proj-');
-  const from = (ref = 'v1') => ['--source', repo.dir, '--ref', ref];
-  const install = (args, ref, io) => zhinan(project, ['install', ...args, ...from(ref)], io);
+  const install = (args, ref, io) => zhinan(project, ['install', ...args], { ...originAt(repo.dir, ref), ...io });
+  const bin = (...args) =>
+    spawnSync(process.execPath, [BIN, ...args], { cwd: project, encoding: 'utf8', input: '', env: { ...process.env, ZHINAN_TEST_SOURCE: repo.dir } });
   const read = (path) => snapshot(project)[path];
   const lock = () => JSON.parse(read('.zhinan/lock.json'));
   const releaseV2 = () =>
@@ -26,25 +27,23 @@ function setup(t, files) {
       },
       'v2',
     );
-  return { repo, project, from, install, read, lock, releaseV2 };
+  return { repo, project, bin, install, read, lock, releaseV2 };
 }
 
-const bin = (cwd, ...args) => spawnSync(process.execPath, [BIN, ...args], { cwd, encoding: 'utf8', input: '' });
-
 test('binário: list mostra scopes, descrições e dependências sem gravar', (t) => {
-  const { project, from } = setup(t);
-  const result = bin(project, 'list', ...from());
+  const { project, bin } = setup(t);
+  const result = bin('list');
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /agents\s+requer docs\s+Agentes/);
   assert.deepEqual(snapshot(project), {});
 });
 
 test('binário: claude imprime somente o trecho pedido', (t) => {
-  const { project, from } = setup(t);
-  const only = bin(project, 'claude', 'docs', ...from());
+  const { project, bin } = setup(t);
+  const only = bin('claude', 'docs');
   assert.equal(only.stdout, '## Padrões\n@docs/standards/README.md\n');
   assert.equal(only.stderr, '');
-  const all = bin(project, 'claude', ...from());
+  const all = bin('claude');
   assert.equal(all.stdout, '## Padrões\n@docs/standards/README.md\n\n## Fluxo\nUse `/zn-ticket`.\n');
   assert.deepEqual(snapshot(project), {});
 });
@@ -52,25 +51,22 @@ test('binário: claude imprime somente o trecho pedido', (t) => {
 test('binário: scopes sem trecho deixam o stdout vazio', (t) => {
   const manifest = baseManifest();
   delete manifest.scopes.docs.claude;
-  const { project, from } = setup(t, { ...baseFiles(), 'kit.json': JSON.stringify(manifest) });
-  const result = bin(project, 'claude', 'docs', ...from());
+  const { bin } = setup(t, { ...baseFiles(), 'kit.json': JSON.stringify(manifest) });
+  const result = bin('claude', 'docs');
   assert.equal(result.status, 0);
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /nenhum dos scopes/);
 });
 
-test('binário: parâmetro ausente, branch e comando desconhecido falham sem stack trace', (t) => {
-  const { project, repo, from } = setup(t);
+test('binário: erros de uso e comando desconhecido falham sem stack trace', (t) => {
+  const { project, bin } = setup(t);
   for (const [args, message] of [
-    [['install', 'docs', '--ref', 'v1', '--yes'], /--source/],
-    [['install', 'docs', '--source', repo.dir, '--yes'], /--ref/],
-    [['install', 'docs', ...from('main'), '--yes'], /tag main/],
-    [['install', ...from(), '--yes'], /ao menos um scope/],
-    [['install', 'docs', ...from(), '--on-conflict=apagar', '--yes'], /--on-conflict/],
-    [['install', 'docs', '--source', '-x', '--ref', 'v1'], /source/],
+    [['install', '--yes'], /ao menos um scope/],
+    [['install', 'docs', '--on-conflict=apagar', '--yes'], /--on-conflict/],
+    [['list', '--nada'], /--nada/],
     [['destruir'], /comando desconhecido/],
   ]) {
-    const result = bin(project, ...args);
+    const result = bin(...args);
     assert.equal(result.status, 1, args.join(' '));
     assert.match(result.stderr, message);
     assert.doesNotMatch(result.stderr, /\n\s+at /);
@@ -79,18 +75,111 @@ test('binário: parâmetro ausente, branch e comando desconhecido falham sem sta
 });
 
 test('binário: sem terminal exige --yes ou --plan', (t) => {
-  const { project, from } = setup(t);
-  const result = bin(project, 'install', 'docs', ...from());
+  const { project, bin } = setup(t);
+  const result = bin('install', 'docs');
   assert.equal(result.status, 1);
   assert.match(result.stderr, /--yes/);
   assert.deepEqual(snapshot(project), {});
 });
 
-test('protocolo ou argumento malicioso é rejeitado sem executar o git', async (t) => {
+test('--source e --ref são recusadas em todos os comandos, sem git nem escrita', async (t) => {
   const dir = tempDir(t);
-  for (const source of ['ext::sh -c id', 'git://host/r']) {
-    const result = await zhinan(dir, ['list', '--source', source, '--ref', 'v1'], { gitOptions: { gitBin: '/nao/existe' } });
-    assert.match(result.stderr, /--source não permitido/);
+  const secret = 'https://usuario:senha-ficticia@example.invalid/kit.git';
+  for (const command of ['list', 'claude', 'install', 'update', 'diff', 'remove', 'status', 'doctor']) {
+    for (const extra of [['--source', secret], [`--source=${secret}`], ['--ref', 'v1'], ['--ref=v1']]) {
+      const result = await zhinan(dir, [command, ...extra], { gitOptions: { gitBin: '/nao/existe' } });
+      assert.equal(result.code, 1, command);
+      assert.match(result.stderr, /foram removidas[\s\S]+npx zhinan@X\.Y\.Z/);
+      assert.doesNotMatch(result.stderr + result.stdout, /senha-ficticia/);
+    }
+  }
+  assert.match((await zhinan(dir, [`--source=${secret}`])).stderr, /foram removidas/);
+  assert.deepEqual(snapshot(dir), {});
+});
+
+test('uso não oferece --source nem --ref', async (t) => {
+  const { stdout } = await zhinan(tempDir(t), ['--help']);
+  assert.doesNotMatch(stdout, /--source|--ref/);
+  assert.match(stdout, /npx zhinan@X\.Y\.Z/);
+});
+
+test('list e claude usam a origem da CLI e não gravam', async (t) => {
+  const { repo, project, releaseV2 } = setup(t);
+  releaseV2();
+  const list = await zhinan(project, ['list'], originAt(repo.dir, 'v2'));
+  assert.match(list.stdout + list.stderr, /2\.0\.0/);
+  const claude = await zhinan(project, ['claude', 'docs'], originAt(repo.dir, 'v1'));
+  assert.equal(claude.stdout, '## Padrões\n@docs/standards/README.md\n');
+  assert.deepEqual(snapshot(project), {});
+});
+
+test('tag da versão ausente: o erro informa a tag e a fonte', async (t) => {
+  const { repo, install, project } = setup(t);
+  const result = await install(['docs', '--yes'], 'v9');
+  assert.equal(result.code, 1);
+  assert.ok(result.stderr.includes(`a tag v9 de ${repo.dir}`), result.stderr);
+  assert.deepEqual(snapshot(project), {});
+});
+
+test('branch com o nome da tag esperada não é aceita', async (t) => {
+  const { repo, install, project } = setup(t);
+  repo.git('branch', 'v9');
+  assert.match((await install(['docs', '--yes'], 'v9')).stderr, /não foi possível obter a tag v9/);
+  assert.deepEqual(snapshot(project), {});
+});
+
+test('ambiente e lock não desviam a origem do install', async (t) => {
+  const { repo, install, lock, project } = setup(t);
+  await install(['docs', '--yes']);
+  const other = lock();
+  other.scopes.docs.source = '/outra/fonte';
+  writeFiles(project, { '.zhinan/lock.json': JSON.stringify(other) });
+  const env = { ZHINAN_SOURCE: '/desvio', ZHINAN_REF: 'v9', ZHINAN_TEST_SOURCE: '/desvio', npm_config_source: '/desvio' };
+  const previous = { ...process.env };
+  Object.assign(process.env, env);
+  t.after(() => Object.keys(env).forEach((key) => (previous[key] === undefined ? delete process.env[key] : (process.env[key] = previous[key]))));
+
+  const result = await install(['docs', '--yes'], 'v1', { env });
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual([lock().scopes.docs.source, lock().scopes.docs.ref, lock().scopes.docs.commit], [repo.dir, 'v1', repo.commit]);
+});
+
+test('troca de fonte é avisada antes da confirmação, sem credenciais', async (t) => {
+  for (const [command, source] of [
+    [['install', 'docs'], '/outra/fonte'],
+    [['update'], 'https://usuario:senha-ficticia@example.invalid/kit.git'],
+  ]) {
+    const { repo, project, install, lock } = setup(t);
+    await install(['docs', '--yes']);
+    const other = lock();
+    other.scopes.docs.source = source;
+    writeFiles(project, { '.zhinan/lock.json': JSON.stringify(other) });
+    let seen = '';
+    const out = [];
+    const result = await zhinan(project, command, {
+      ...originAt(repo.dir),
+      answers: [],
+      stderr: { write: (text) => out.push(text) },
+      ask: async () => {
+        seen = out.join('');
+        return 's';
+      },
+    });
+    assert.equal(result.code, 0, out.join(''));
+    assert.match(seen, /aviso: docs veio de .+ e passará a vir de/);
+    assert.doesNotMatch(out.join(''), /senha-ficticia/);
+    assert.equal(lock().scopes.docs.source, repo.dir);
+  }
+});
+
+test('fonte já oficial: nenhum aviso de troca', async (t) => {
+  const { repo, project, install } = setup(t);
+  await install(['docs', '--yes']);
+  for (const argv of [['install', 'docs', '--yes'], ['update', '--yes']]) {
+    const result = await zhinan(project, argv, originAt(repo.dir));
+    assert.equal(result.code, 0, result.stderr);
+    assert.doesNotMatch(result.stderr, /passará a vir/);
   }
 });
 
@@ -99,19 +188,12 @@ test('instala pela tag, informa versão e commit e marca dependências', async (
   releaseV2();
   const result = await install(['commands', '--yes']);
   assert.equal(result.code, 0, result.stderr);
-  assert.match(result.stderr, new RegExp(`kit 1\\.0\\.0 - commit ${repo.commit}`));
+  assert.ok(result.stderr.includes(`kit 1.0.0 - commit ${repo.commit} - ${repo.dir}`), result.stderr);
   assert.match(result.stderr, /adicionados por dependência: docs, agents/);
   assert.equal(read('docs/standards/README.md'), '# Padrões v1\n');
   assert.ok(read('.claude/agents/zn-dev.md'));
   assert.ok(read('.claude/commands/zn-ticket.md'));
   assert.equal(read('CLAUDE.md'), undefined);
-});
-
-test('instala pelo hash do commit', async (t) => {
-  const { install, read, repo, releaseV2 } = setup(t);
-  releaseV2();
-  assert.equal((await install(['docs', '--yes'], repo.commit)).code, 0);
-  assert.equal(read('docs/standards/README.md'), '# Padrões v1\n');
 });
 
 test('sem claude-md: trecho no stdout, relatório no stderr, CLAUDE.md intacto', async (t) => {
@@ -292,7 +374,7 @@ test('lock descreve a instalação e não contém credenciais', async (t) => {
   const { repo, project, lock } = setup(t);
   const source = 'https://usuario:senha-ficticia@example.invalid/kit.git';
   const env = { ...process.env, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: `url.${repo.dir}.insteadOf`, GIT_CONFIG_VALUE_0: source };
-  const result = await zhinan(project, ['install', 'agents', '--source', source, '--ref', 'v1', '--yes'], { gitOptions: { env } });
+  const result = await zhinan(project, ['install', 'agents', '--yes'], { ...originAt(source), gitOptions: { env } });
   assert.equal(result.code, 0, result.stderr);
   const { agents } = lock().scopes;
   assert.equal(agents.source, 'https://example.invalid/kit.git');

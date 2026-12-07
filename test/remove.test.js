@@ -43,7 +43,7 @@ test('remove: diretórios vazios saem, mas nunca o destino permitido', async (t)
 test('remove: arquivo preexistente ou mantido não é removido', async (t) => {
   const kit = setup(t);
   kit.write({ [README]: '# Padrões v1\n', [CODE]: 'do projeto\n' });
-  await kit.run(['install', 'docs', ...kit.from('v1'), '--yes', '--on-conflict=skip']);
+  await kit.run(['install', 'docs', '--yes', '--on-conflict=skip']);
 
   const result = await remove(kit, 'docs', '--yes');
 
@@ -141,7 +141,7 @@ test('remove: bloco editado é preservado e a nova composição vai para incomin
 test('remove: pendências em incoming do scope removido são apagadas', async (t) => {
   const kit = setup(t);
   kit.write({ [README]: 'do projeto\n' });
-  await kit.run(['install', 'docs', ...kit.from('v1'), '--yes', '--on-conflict=new']);
+  await kit.run(['install', 'docs', '--yes', '--on-conflict=new']);
   assert.ok(kit.read(`.zhinan/incoming/${README}`));
 
   await remove(kit, 'docs', '--yes');
