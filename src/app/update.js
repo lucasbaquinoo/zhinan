@@ -1,6 +1,6 @@
 import { CLAUDE_FILE, readBlock } from '../domain/claude-block.js';
-import { installedTargets, resolveScopes } from '../domain/dependencies.js';
-import { CancelledError, LockError, UsageError } from '../domain/errors.js';
+import { installedTargets } from '../domain/dependencies.js';
+import { CancelledError, UsageError } from '../domain/errors.js';
 import { hashOf } from '../domain/hash.js';
 import { serializeLock } from '../domain/lock.js';
 import { CLAUDE_SCOPE } from '../domain/manifest.js';
@@ -10,7 +10,7 @@ import { declaringScopes, movedRecords, recordFiles, replaceSuperseded, scopesRe
 import { canRename, readLock, readOptional } from '../infra/destination.js';
 import { applyWithProgress } from './apply.js';
 import { staleIncoming } from './incoming.js';
-import { checkWorkingTree, planBlock, planFiles, resolveConflicts, scopeEntry, toWrites, warnRenames } from './install.js';
+import { checkWorkingTree, planBlock, planFiles, resolveConflicts, scopeEntry, toWrites, warnRenames, warnSourceChange } from './install.js';
 import { loadKit } from './kit.js';
 import { warnMoved } from './moved.js';
 
@@ -22,16 +22,8 @@ export async function requireLock(root) {
   return lock;
 }
 
-/** Fonte gravada no lock para os scopes e suas dependências já instaladas. */
-export function lockSource(lock, scopes) {
-  const closure = resolveScopes(new Map(Object.entries(lock.scopes)), scopes);
-  const sources = [...new Set(closure.map((name) => lock.scopes[name].source))];
-  if (sources.length > 1) throw new LockError('os scopes vieram de fontes diferentes; informe --source');
-  return sources[0];
-}
-
 /** Caminho sob o qual o kit ainda distribui o arquivo registrado como `path`, ou null. */
-export async function stillDistributed(root, kit, path) {
+async function stillDistributed(root, kit, path) {
   if (kit.catalog.has(path)) return path;
   for (const other of kit.catalog.keys()) {
     if (pathKey(other) === pathKey(path) && (await canRename(root, path, other))) return other;
@@ -109,10 +101,9 @@ function updatedLock(lock, kit, items, { retired, unshared, moved, affected, sup
 }
 
 export async function update(options) {
-  const { root, scopes, ref, flag, planOnly, yes, ui, gitOptions, now, beforeWrite } = options;
+  const { root, scopes, source, ref, flag, planOnly, yes, ui, gitOptions, now, beforeWrite } = options;
   const lock = await requireLock(root);
   const targets = installedTargets(lock, scopes);
-  const source = options.source ?? lockSource(lock, targets);
 
   let dropped = [];
   const kit = await loadKit(
@@ -138,6 +129,7 @@ export async function update(options) {
   const retired = await planRetired(root, lock, kit, affected, dropped, planned, unshared);
 
   await checkWorkingTree(root, { ...options, warn: ui.warn });
+  warnSourceChange(lock, kit, ui.warn);
   warnRenames(planned, ui.warn);
   const handled = new Set(planned.flatMap((item) => [item.path, item.renamedFrom]));
   const leftovers = [...superseded.keys()].filter((name) => !affected.includes(name));

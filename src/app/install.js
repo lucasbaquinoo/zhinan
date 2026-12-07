@@ -6,6 +6,7 @@ import { CLAUDE_SCOPE } from '../domain/manifest.js';
 import { pathKey } from '../domain/paths.js';
 import { ACTIONS, ORIGINS, classify, decideForeign, writesToProject } from '../domain/plan.js';
 import { baselineOf, movedRecords, recordFiles, recordFrom, replaceSuperseded, supersededScopes } from '../domain/records.js';
+import { redactCredentials, sanitizeText } from '../domain/text.js';
 import { INCOMING_DIR } from '../infra/apply.js';
 import { canRename, gitState, readLockOrEmpty, readOptional } from '../infra/destination.js';
 import { applyWithProgress } from './apply.js';
@@ -60,6 +61,15 @@ export async function planFiles(root, kit, lock, flag) {
   return [...items.values()];
 }
 
+/** Scopes desta execução que o lock registra como vindos de outra fonte. */
+export function warnSourceChange(lock, kit, warn) {
+  for (const name of kit.resolved) {
+    const previous = lock.scopes[name]?.source;
+    if (previous === undefined || previous === kit.source) continue;
+    warn(`${name} veio de ${redactCredentials(sanitizeText(previous))} e passará a vir de ${kit.source}`);
+  }
+}
+
 export function warnRenames(items, warn) {
   for (const { renamedFrom, path } of items.filter((item) => item.rename)) {
     warn(`o kit mudou somente maiúsculas: ${renamedFrom} -> ${path}`);
@@ -67,7 +77,7 @@ export function warnRenames(items, warn) {
 }
 
 /** Fragmentos de todos os scopes instalados, incluindo os desta execução. */
-export function composeInstalled(kit, lock, dropped = []) {
+function composeInstalled(kit, lock, dropped = []) {
   const entries = new Map(Object.entries(lock.scopes));
   for (const name of kit.resolved) {
     entries.set(name, { requires: kit.manifest.scopes.get(name).requires, fragment: kit.fragments.get(name) });
@@ -191,6 +201,7 @@ export async function install(options) {
   const planned = [...files, ...(block ? [block] : [])];
 
   await checkWorkingTree(root, { ...options, warn: ui.warn });
+  warnSourceChange(lock, kit, ui.warn);
   warnRenames(planned, ui.warn);
   const handled = new Set(files.flatMap((item) => [item.path, item.renamedFrom]));
   warnMoved(movedRecords(lock, [...new Set([...kit.resolved, ...superseded.keys()])], handled, kit.manifest), lock, ui.warn);

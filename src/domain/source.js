@@ -12,7 +12,7 @@ const show = (value) => JSON.stringify(redactCredentials(sanitizeText(value)));
 /** Devolve { kind: 'url' | 'path', value }. Rejeita antes de qualquer chamada ao git. */
 export function parseSource(source) {
   const reject = () => {
-    throw new SourceError(`--source não permitido: ${show(source)}. Use HTTPS, SSH ou um caminho local`);
+    throw new SourceError(`fonte não permitida: ${show(source)}. São aceitos HTTPS, SSH ou um caminho local`);
   };
   if (source === '' || source.startsWith('-') || /[\u0000-\u001F\u007F]/.test(source)) reject();
   if (HAS_SCHEME.test(source)) return URL_FORM.test(source) ? { kind: 'url', value: source } : reject();
@@ -28,7 +28,7 @@ export function parseSource(source) {
 export function parseRef(ref) {
   if (COMMIT.test(ref)) return { kind: 'commit', value: ref, refspec: ref };
   if (ref === '' || ref.startsWith('-') || ref.startsWith('refs/') || INVALID_TAG.test(ref)) {
-    throw new SourceError(`--ref inválido: ${show(ref)}. Use o nome de uma tag ou o hash completo de um commit`);
+    throw new SourceError(`referência inválida: ${show(ref)}. É aceito o nome de uma tag ou o hash completo de um commit`);
   }
   return { kind: 'tag', value: ref, refspec: `refs/tags/${ref}` };
 }

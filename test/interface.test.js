@@ -13,7 +13,7 @@ import { ACTIONS, STATES } from '../src/domain/plan.js';
 import { baseFiles, baseManifest, setup } from './support/ciclo.js';
 import { HIDE_CURSOR, KEYS, SHOW_CURSOR, UTF8, fakeKeyboard, fakeProcess, fakeTerminal, hasColor, strip } from './support/terminal.js';
 
-const BIN = fileURLToPath(new URL('../bin/zhinan.js', import.meta.url));
+const BIN = fileURLToPath(new URL('./support/bin.js', import.meta.url));
 const NON_ASCII_DRAWING = /[^\u0000-\u007FÀ-ÿ]/u;
 const scopes = parseManifest(JSON.stringify(baseManifest())).scopes;
 const theme = (columns = 80, env = UTF8, plain = false) => createTheme(detectStyle({ stream: { isTTY: true, columns }, env, plain }));
@@ -90,9 +90,9 @@ test('zhinan sem argumentos mostra a abertura e o uso, com código zero', async 
 
 test('o banner aparece em install e em nenhum outro comando', async (t) => {
   const kit = setup(t);
-  const installed = await onTerminal(kit, ['install', 'docs', ...kit.from('v1'), '--yes']);
+  const installed = await onTerminal(kit, ['install', 'docs', '--yes']);
   assert.match(strip(installed.stderr), /z h i n a n/);
-  for (const argv of [['status'], ['doctor'], ['diff'], ['list', ...kit.from('v1')], ['update', '--ref', 'v1', '--plan'], ['remove', 'docs', '--plan']]) {
+  for (const argv of [['status'], ['doctor'], ['diff'], ['list'], ['update', '--plan'], ['remove', 'docs', '--plan']]) {
     const result = await onTerminal(kit, argv, { env: { ...UTF8, PATH: process.env.PATH } });
     assert.doesNotMatch(result.stdout + result.stderr, /z h i n a n/, argv.join(' '));
   }
@@ -128,7 +128,7 @@ test('install sem scopes: escolhe pelo teclado, instala com as dependências e r
   const kit = setup(t);
   const keyboard = fakeKeyboard([KEYS.down, KEYS.down, KEYS.space, KEYS.enter]);
 
-  const result = await onTerminal(kit, ['install', ...kit.from('v1')], { ...keyboard, answers: ['s'] });
+  const result = await onTerminal(kit, ['install'], { ...keyboard, answers: ['s'] });
 
   assert.equal(result.code, 0, result.stderr);
   assert.match(strip(result.stderr), /adicionados por dependência: docs, agents/);
@@ -142,7 +142,7 @@ test('seleção: Esc e Ctrl+C cancelam sem alterar nada e restauram o terminal',
   const kit = setup(t);
   for (const key of [KEYS.escape, KEYS.ctrlC]) {
     const keyboard = fakeKeyboard([KEYS.space, key]);
-    const result = await onTerminal(kit, ['install', ...kit.from('v1')], keyboard);
+    const result = await onTerminal(kit, ['install'], keyboard);
     assert.equal(result.code, 1);
     assert.match(result.stderr, /cancelado: nada foi alterado/);
     assert.deepEqual(keyboard.stdin.raw, [true, false]);
@@ -155,7 +155,7 @@ test('seleção: um sinal restaura o terminal', async (t) => {
   const kit = setup(t);
   const keyboard = fakeKeyboard([]);
   const proc = fakeProcess();
-  const running = kit.run(['install', ...kit.from('v1')], { ...keyboard, stdout: fakeTerminal(), env: UTF8, proc, interactive: true });
+  const running = kit.run(['install'], { ...keyboard, stdout: fakeTerminal(), env: UTF8, proc, interactive: true });
   while (!keyboard.stderr.text().includes('escolha os scopes')) await new Promise((resolve) => setTimeout(resolve, 5));
 
   proc.emit('SIGTERM');
@@ -168,19 +168,19 @@ test('seleção: um sinal restaura o terminal', async (t) => {
 
 test('install sem scopes: sem terminal ou com --json é erro de uso', async (t) => {
   const kit = setup(t);
-  for (const argv of [['install', ...kit.from('v1')], ['install', ...kit.from('v1'), '--yes']]) {
+  for (const argv of [['install'], ['install', '--yes']]) {
     const result = await kit.run(argv);
     assert.equal(result.code, 1);
     assert.match(result.stderr, /ao menos um scope[\s\S]*uso: zhinan/);
   }
-  const json = await onTerminal(kit, ['install', ...kit.from('v1'), '--yes', '--json']);
+  const json = await onTerminal(kit, ['install', '--yes', '--json']);
   assert.equal(json.code, 1);
   assert.deepEqual(kit.snapshot(), {});
 });
 
 test('install sem scopes com --plain pergunta em uma linha, sem escapes', async (t) => {
   const kit = setup(t);
-  const result = await onTerminal(kit, ['install', ...kit.from('v1'), '--plain'], { answers: ['nada', '2', 's'] });
+  const result = await onTerminal(kit, ['install', '--plain'], { answers: ['nada', '2', 's'] });
   assert.equal(result.code, 0, result.stderr);
   assert.match(result.stderr, /scope inexistente/);
   assert.deepEqual(Object.keys(kit.lock().scopes), ['docs', 'agents']);
@@ -192,7 +192,7 @@ const withConflicts = (t) => {
   kit.write({ 'docs/standards/README.md': 'do projeto\n', '.claude/agents/zn-dev.md': 'meu agente\n' });
   return kit;
 };
-const installAgents = (kit, answers, extra = []) => onTerminal(kit, ['install', 'agents', ...kit.from('v1'), ...extra], { answers });
+const installAgents = (kit, answers, extra = []) => onTerminal(kit, ['install', 'agents', ...extra], { answers });
 
 test('plano com conflitos: lista cada arquivo e oferece continuar, resolver e cancelar', async (t) => {
   const kit = withConflicts(t);
@@ -247,7 +247,7 @@ test('--yes dispensa o menu do plano, mas pergunta cada conflito', async (t) => 
 test('resultado: totais calculados, como desfazer e backup', async (t) => {
   const kit = setup(t);
   kit.write({ 'docs/standards/README.md': 'do projeto\n' });
-  const result = await onTerminal(kit, ['install', 'commands', ...kit.from('v1'), '--yes', '--on-conflict=backup']);
+  const result = await onTerminal(kit, ['install', 'commands', '--yes', '--on-conflict=backup']);
   const screen = strip(result.stderr);
   assert.match(screen, /─ instalado ─/);
   assert.match(screen, /docs\s+2 arquivos/);
@@ -321,7 +321,7 @@ test('guarda do terminal restaura uma única vez, também na saída do processo'
 
 test('falha durante o progresso encerra a animação, restaura o cursor e exibe o erro', async (t) => {
   const kit = setup(t);
-  const result = await onTerminal(kit, ['install', 'agents', ...kit.from('v1'), '--yes'], {
+  const result = await onTerminal(kit, ['install', 'agents', '--yes'], {
     beforeWrite: (path) => {
       if (path.startsWith('.claude/')) throw new Error('disco cheio');
     },
@@ -337,7 +337,7 @@ test('falha durante o progresso encerra a animação, restaura o cursor e exibe 
 
 test('sem entrada interativa não há animação', async (t) => {
   const kit = setup(t);
-  const result = await onTerminal(kit, ['install', 'docs', ...kit.from('v1'), '--yes'], { interactive: false });
+  const result = await onTerminal(kit, ['install', 'docs', '--yes'], { interactive: false });
   assert.equal(result.code, 0, result.stderr);
   assert.doesNotMatch(result.stderr, /aplicando/);
 });
@@ -353,7 +353,7 @@ test('status, update, remove e doctor aparecem no estilo da interface', async (t
   assert.match(strip(status.stdout), /docs\s+1\.0\.0\s+✔ intacto/);
   assert.match(strip(status.stdout), /commands\s+—\s+○ não instalado/);
 
-  const update = await onTerminal(kit, ['update', '--ref', 'v2', '--yes']);
+  const update = await onTerminal(kit, ['update', '--yes'], kit.at('v2'));
   const screen = strip(update.stderr);
   assert.match(screen, /─ atualizado ─/);
   assert.match(screen, /agents\s+1\.0\.0 → 2\.0\.0\s+0 arquivos · ✎ 1 em incoming/);
@@ -374,7 +374,7 @@ test('sem Unicode: caixas, marcas, setas e banner usam somente ASCII', async (t)
   const env = { LANG: 'C', PATH: process.env.PATH };
   const outputs = [
     await onTerminal(kit, [], { env }),
-    await onTerminal(kit, ['install', 'commands', ...kit.from('v1')], { env, answers: ['r', 'k', 'n', 's'] }),
+    await onTerminal(kit, ['install', 'commands'], { env, answers: ['r', 'k', 'n', 's'] }),
     await onTerminal(kit, ['status'], { env }),
     await onTerminal(kit, ['doctor'], { env }),
     await onTerminal(kit, ['remove', 'commands', '--yes'], { env }),
@@ -389,27 +389,27 @@ test('sem Unicode: caixas, marcas, setas e banner usam somente ASCII', async (t)
 test('NO_COLOR em um terminal: a interface aparece sem cores', async (t) => {
   const kit = setup(t);
   const env = { ...UTF8, NO_COLOR: '1' };
-  const result = await onTerminal(kit, ['install', 'docs', ...kit.from('v1'), '--yes'], { env });
+  const result = await onTerminal(kit, ['install', 'docs', '--yes'], { env });
   assert.match(result.stderr, /╭─ instalado/);
   assert.ok(!hasColor(result.stdout + result.stderr));
 });
 
 test('--plain em um terminal: sem cor, desenho ou animação', async (t) => {
   const kit = withConflicts(t);
-  const result = await onTerminal(kit, ['install', 'agents', ...kit.from('v1'), '--plain'], { answers: ['k', 'k', 's'] });
+  const result = await onTerminal(kit, ['install', 'agents', '--plain'], { answers: ['k', 'k', 's'] });
   assert.equal(result.code, 0, result.stderr);
   assert.doesNotMatch(result.stdout + result.stderr, /\u001B|[╭╮╰╯─│❯◉○✔✖⚠✎→↘◈·]|aplicando/);
 });
 
 test('--json e claude não colocam elementos da interface no stdout', async (t) => {
   const kit = setup(t);
-  const json = await onTerminal(kit, ['install', 'docs', ...kit.from('v1'), '--yes', '--json']);
+  const json = await onTerminal(kit, ['install', 'docs', '--yes', '--json']);
   assert.equal(JSON.parse(json.stdout).status, 'applied');
   assert.doesNotMatch(json.stderr, /\u001B|aplicando/);
-  const claude = await onTerminal(kit, ['claude', 'docs', ...kit.from('v1')]);
+  const claude = await onTerminal(kit, ['claude', 'docs']);
   assert.equal(claude.stdout, '## Padrões\n@docs/standards/README.md\n');
   assert.equal(claude.stderr, '');
-  const snippet = await onTerminal(kit, ['install', 'commands', ...kit.from('v1'), '--yes']);
+  const snippet = await onTerminal(kit, ['install', 'commands', '--yes']);
   assert.equal(snippet.stdout, '## Padrões\n@docs/standards/README.md\n\n## Fluxo\nUse `/zn-ticket`.\n');
 });
 
@@ -424,8 +424,8 @@ test('stdout redirecionado fica sem escapes mesmo com stderr em terminal', async
 
 test('binário redirecionado não emite sequências de escape', (t) => {
   const kit = setup(t, baseFiles());
-  const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { cwd: kit.project, encoding: 'utf8', input: '', env: { ...process.env, LANG: 'pt_BR.UTF-8', FORCE_COLOR: '1' } });
-  for (const result of [run(), run('install', 'docs', ...kit.from('v1'), '--yes'), run('status'), run('doctor'), run('remove', 'docs', '--yes')]) {
+  const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { cwd: kit.project, encoding: 'utf8', input: '', env: { ...process.env, LANG: 'pt_BR.UTF-8', FORCE_COLOR: '1', ZHINAN_TEST_SOURCE: kit.repo.dir } });
+  for (const result of [run(), run('install', 'docs', '--yes'), run('status'), run('doctor'), run('remove', 'docs', '--yes')]) {
     assert.equal(result.status, 0, result.stderr);
     assert.doesNotMatch(result.stdout + result.stderr, /\u001B|╭/);
   }

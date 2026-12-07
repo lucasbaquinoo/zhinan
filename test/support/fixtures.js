@@ -81,6 +81,9 @@ export const initGit = (dir) => {
   return (...args) => git(dir, ...args);
 };
 
+/** Origem local injetada no lugar do repositório oficial. */
+export const originAt = (source, ref = 'v1') => ({ origin: () => ({ source, ref }) });
+
 /** Executa a CLI no próprio processo, com respostas simuladas para as perguntas. */
 export async function zhinan(cwd, argv, { answers, ...io } = {}) {
   const out = [];

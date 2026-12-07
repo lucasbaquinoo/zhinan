@@ -1,17 +1,5 @@
 #!/usr/bin/env node
-import { run } from '../src/cli/main.js';
-import { createPrompter } from '../src/cli/prompt.js';
+import { start } from '../src/cli/start.js';
+import { packageOrigin } from '../src/infra/package-origin.js';
 
-const prompter = createPrompter(process.stdin, process.stderr);
-try {
-  process.exitCode = await run(process.argv.slice(2), {
-    cwd: process.cwd(),
-    stdout: process.stdout,
-    stderr: process.stderr,
-    stdin: process.stdin,
-    interactive: Boolean(process.stdin.isTTY && process.stderr.isTTY),
-    ask: prompter.ask,
-  });
-} finally {
-  prompter.close();
-}
+await start(packageOrigin);

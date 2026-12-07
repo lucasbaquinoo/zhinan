@@ -1,19 +1,19 @@
 import { join } from 'node:path';
 import { appendFileSync } from 'node:fs';
-import { baseFiles, baseManifest, createKitRepo, initGit, snapshot, tempDir, writeFiles, zhinan } from './fixtures.js';
+import { baseFiles, baseManifest, createKitRepo, initGit, originAt, snapshot, tempDir, writeFiles, zhinan } from './fixtures.js';
 
 /** Kit local com a tag v1, um projeto vazio e atalhos para os comandos. */
 export function setup(t, files) {
   const repo = createKitRepo(t, files);
   const project = tempDir(t, 'zhinan-proj-');
-  const from = (ref) => ['--source', repo.dir, '--ref', ref];
-  const run = (argv, io) => zhinan(project, argv, io);
+  const at = (ref) => originAt(repo.dir, ref);
+  const run = (argv, io) => zhinan(project, argv, { ...at('v1'), ...io });
   const install = async (...scopes) => {
-    const result = await run(['install', ...scopes, ...from('v1'), '--yes']);
+    const result = await run(['install', ...scopes, '--yes']);
     if (result.code !== 0) throw new Error(result.stderr);
     return result;
   };
-  const update = (args = [], io, ref = 'v2') => run(['update', ...args, '--ref', ref], io);
+  const update = (args = [], io, ref = 'v2') => run(['update', ...args], { ...at(ref), ...io });
   const files_ = () => snapshot(project);
   const read = (path) => files_()[path];
   const lock = () => JSON.parse(read('.zhinan/lock.json'));
@@ -33,7 +33,7 @@ export function setup(t, files) {
     return repo.release(Object.fromEntries(present), 'v2', { remove });
   };
 
-  return { repo, project, from, run, install, update, snapshot: files_, read, lock, edit, write, releaseV2, initGit: () => initGit(project) };
+  return { repo, project, at, run, install, update, snapshot: files_, read, lock, edit, write, releaseV2, initGit: () => initGit(project) };
 }
 
 export { baseFiles, baseManifest };
