@@ -18,7 +18,7 @@ npx zhinan@latest install
 ```
 
 O pacote do npm traz somente a CLI. O conteúdo do kit é lido do
-[repositório oficial](https://github.com/lucasbaquinoo/zhinan-kit), na tag
+[repositório oficial](https://github.com/lucasbaquinoo/zhinan), na tag
 `v<versão da CLI>`. A versão do kit é, portanto, a versão do pacote executado:
 
 ```sh
