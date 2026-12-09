@@ -1,0 +1,7 @@
+{
+  "url": "<https://sua-empresa.atlassian.net>",
+  "auth": "basic",
+  "email": "<voce@sua-empresa.com>",
+  "token": "<token-de-api-do-jira>",
+  "project": "<CHAVE-DO-PROJETO>"
+}

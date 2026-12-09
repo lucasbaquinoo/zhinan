@@ -47,8 +47,8 @@ test('renderizador: cada combinação de terminal, --plain, NO_COLOR, largura e 
 
 test('caixa: cabe na largura, quebra linhas longas e deixa largura dupla do lado de fora', () => {
   for (const columns of [40, 80]) {
-    const lines = theme(columns).box('conflito', ['docs/'.padEnd(120, 'x'), 'docs/指南.md', 'curta']);
-    assert.equal(lines[0], 'docs/指南.md');
+    const lines = theme(columns).box('conflito', ['docs/'.padEnd(120, 'x'), '.zhinan/docs/指南.md', 'curta']);
+    assert.equal(lines[0], '.zhinan/docs/指南.md');
     const framed = lines.slice(1);
     assert.equal(new Set(framed.map((line) => [...line].length)).size, 1, 'bordas alinhadas');
     assert.ok(framed.every((line) => [...line].length <= columns));
@@ -189,7 +189,7 @@ test('install sem scopes com --plain pergunta em uma linha, sem escapes', async 
 
 const withConflicts = (t) => {
   const kit = setup(t);
-  kit.write({ 'docs/standards/README.md': 'do projeto\n', '.claude/agents/zn-dev.md': 'meu agente\n' });
+  kit.write({ '.zhinan/docs/standards/README.md': 'do projeto\n', '.claude/agents/zn-dev.md': 'meu agente\n' });
   return kit;
 };
 const installAgents = (kit, answers, extra = []) => onTerminal(kit, ['install', 'agents', ...extra], { answers });
@@ -204,8 +204,8 @@ test('plano com conflitos: lista cada arquivo e oferece continuar, resolver e ca
   assert.match(screen, /plano · nada foi alterado ainda/);
   assert.match(screen, /agents\s+⚠ 1 conflito/);
   assert.doesNotMatch(screen, /\b1 novos/);
-  assert.match(screen, /\+ docs\/standards\/codigo\.md/);
-  assert.match(screen, /já existem no projeto\n\s+docs\/standards\/README\.md\s+não é do zhinan\n\s+\.claude\/agents\/zn-dev\.md/);
+  assert.match(screen, /\+ \.zhinan\/docs\/standards\/codigo\.md/);
+  assert.match(screen, /já existem no projeto\n\s+\.zhinan\/docs\/standards\/README\.md\s+não é do zhinan\n\s+\.claude\/agents\/zn-dev\.md/);
   assert.equal(result.questions.length, 3);
   assert.match(result.questions[0], /\[s\] sim.*\[r\] resolver conflitos.*\[x\] cancelar/);
   assert.equal(result.code, 1);
@@ -217,9 +217,9 @@ test('plano com conflitos: continuar mantém os arquivos do projeto sem nova per
   const result = await installAgents(kit, ['s']);
   assert.equal(result.code, 0, result.stderr);
   assert.equal(result.questions.length, 1);
-  assert.equal(kit.read('docs/standards/README.md'), 'do projeto\n');
+  assert.equal(kit.read('.zhinan/docs/standards/README.md'), 'do projeto\n');
   assert.equal(kit.read('.claude/agents/zn-dev.md'), 'meu agente\n');
-  assert.equal(kit.read('docs/standards/codigo.md'), '# Código v1\n');
+  assert.equal(kit.read('.zhinan/docs/standards/codigo.md'), '# Código v1\n');
 });
 
 test('plano com conflitos: resolver mostra a tela de cada um com as opções', async (t) => {
@@ -232,7 +232,7 @@ test('plano com conflitos: resolver mostra a tela de cada um com as opções', a
     assert.ok(screen.includes(option), option);
   }
   assert.match(screen, /\+# Padrões v1/);
-  assert.equal(kit.read('docs/standards/README.md'), 'do projeto\n');
+  assert.equal(kit.read('.zhinan/docs/standards/README.md'), 'do projeto\n');
   assert.match(kit.read('.claude/agents/zn-dev.md'), /name: zn-dev/);
 });
 
@@ -246,7 +246,7 @@ test('--yes dispensa o menu do plano, mas pergunta cada conflito', async (t) => 
 
 test('resultado: totais calculados, como desfazer e backup', async (t) => {
   const kit = setup(t);
-  kit.write({ 'docs/standards/README.md': 'do projeto\n' });
+  kit.write({ '.zhinan/docs/standards/README.md': 'do projeto\n' });
   const result = await onTerminal(kit, ['install', 'commands', '--yes', '--on-conflict=backup']);
   const screen = strip(result.stderr);
   assert.match(screen, /─ instalado ─/);
@@ -265,7 +265,7 @@ test('resultado sem o comando remove indica o backup e não o sugere', () => {
     verb: 'instalado',
     status: 'applied',
     kit: { resolved: ['docs'], requested: ['docs'], version: '1.0.0', manifest: { scopes } },
-    items: [{ scope: 'docs', path: 'docs/a.md', state: STATES.NEW, action: ACTIONS.INSTALL }],
+    items: [{ scope: 'docs', path: '.zhinan/docs/a.md', state: STATES.NEW, action: ACTIONS.INSTALL }],
     backupDir: '.zhinan/backup/2026',
     snippet: null,
   });
@@ -274,7 +274,7 @@ test('resultado sem o comando remove indica o backup e não o sugere', () => {
 });
 
 const progressItems = [
-  { scope: 'docs', path: 'docs/a.md', action: ACTIONS.INSTALL },
+  { scope: 'docs', path: '.zhinan/docs/a.md', action: ACTIONS.INSTALL },
   { scope: 'agents', path: '.claude/agents/b.md', action: ACTIONS.INCOMING },
   { scope: 'agents', path: '.claude/agents/c.md', action: ACTIONS.KEEP },
 ];
@@ -283,7 +283,7 @@ test('bússola: a agulha gira no scope em andamento e cada concluído é marcado
   const output = fakeTerminal();
   const proc = fakeProcess();
   const progress = createProgress(progressItems, { output, theme: theme(80, { ...UTF8, NO_COLOR: '1' }), proc, intervalMs: 5 });
-  progress.at('docs/a.md');
+  progress.at('.zhinan/docs/a.md');
   await new Promise((resolve) => setTimeout(resolve, 40));
   for (const needle of ['↑', '↗', '→', '↘']) assert.ok(output.text().includes(`${needle} docs`), needle);
   progress.at('.zhinan/incoming/.claude/agents/b.md');
@@ -407,10 +407,10 @@ test('--json e claude não colocam elementos da interface no stdout', async (t) 
   assert.equal(JSON.parse(json.stdout).status, 'applied');
   assert.doesNotMatch(json.stderr, /\u001B|aplicando/);
   const claude = await onTerminal(kit, ['claude', 'docs']);
-  assert.equal(claude.stdout, '## Padrões\n@docs/standards/README.md\n');
+  assert.equal(claude.stdout, '## Padrões\n@.zhinan/docs/standards/README.md\n');
   assert.equal(claude.stderr, '');
   const snippet = await onTerminal(kit, ['install', 'commands', '--yes']);
-  assert.equal(snippet.stdout, '## Padrões\n@docs/standards/README.md\n\n## Fluxo\nUse `/zn-ticket`.\n');
+  assert.equal(snippet.stdout, '## Padrões\n@.zhinan/docs/standards/README.md\n\n## Fluxo\nUse `/zn-ticket`.\n');
 });
 
 test('stdout redirecionado fica sem escapes mesmo com stderr em terminal', async (t) => {

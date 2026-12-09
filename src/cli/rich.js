@@ -183,6 +183,7 @@ export function createRichPresenter(options) {
       for (const scope of new Set(result.items.filter((item) => item.action === ACTIONS.INCOMING).map((item) => item.scope))) {
         log(` veja a diferença: zhinan diff ${scope}`);
       }
+      for (const note of result.notes ?? []) log(` ${sanitizeText(note)}`);
       if (result.snippet) {
         log('\n inclua no seu CLAUDE.md o trecho abaixo:');
         out(result.snippet);

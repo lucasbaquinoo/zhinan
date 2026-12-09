@@ -23,7 +23,7 @@ function setup(t, files) {
     repo.release(
       {
         'kit.json': JSON.stringify({ ...baseManifest(), version: '2.0.0' }),
-        'docs/standards/README.md': '# Padrões v2\n',
+        '.zhinan/docs/standards/README.md': '# Padrões v2\n',
       },
       'v2',
     );
@@ -41,10 +41,10 @@ test('binário: list mostra scopes, descrições e dependências sem gravar', (t
 test('binário: claude imprime somente o trecho pedido', (t) => {
   const { project, bin } = setup(t);
   const only = bin('claude', 'docs');
-  assert.equal(only.stdout, '## Padrões\n@docs/standards/README.md\n');
+  assert.equal(only.stdout, '## Padrões\n@.zhinan/docs/standards/README.md\n');
   assert.equal(only.stderr, '');
   const all = bin('claude');
-  assert.equal(all.stdout, '## Padrões\n@docs/standards/README.md\n\n## Fluxo\nUse `/zn-ticket`.\n');
+  assert.equal(all.stdout, '## Padrões\n@.zhinan/docs/standards/README.md\n\n## Fluxo\nUse `/zn-ticket`.\n');
   assert.deepEqual(snapshot(project), {});
 });
 
@@ -109,7 +109,7 @@ test('list e claude usam a origem da CLI e não gravam', async (t) => {
   const list = await zhinan(project, ['list'], originAt(repo.dir, 'v2'));
   assert.match(list.stdout + list.stderr, /2\.0\.0/);
   const claude = await zhinan(project, ['claude', 'docs'], originAt(repo.dir, 'v1'));
-  assert.equal(claude.stdout, '## Padrões\n@docs/standards/README.md\n');
+  assert.equal(claude.stdout, '## Padrões\n@.zhinan/docs/standards/README.md\n');
   assert.deepEqual(snapshot(project), {});
 });
 
@@ -190,7 +190,7 @@ test('instala pela tag, informa versão e commit e marca dependências', async (
   assert.equal(result.code, 0, result.stderr);
   assert.ok(result.stderr.includes(`kit 1.0.0 - commit ${repo.commit} - ${repo.dir}`), result.stderr);
   assert.match(result.stderr, /adicionados por dependência: docs, agents/);
-  assert.equal(read('docs/standards/README.md'), '# Padrões v1\n');
+  assert.equal(read('.zhinan/docs/standards/README.md'), '# Padrões v1\n');
   assert.ok(read('.claude/agents/zn-dev.md'));
   assert.ok(read('.claude/commands/zn-ticket.md'));
   assert.equal(read('CLAUDE.md'), undefined);
@@ -200,7 +200,7 @@ test('sem claude-md: trecho no stdout, relatório no stderr, CLAUDE.md intacto',
   const { install, project, read } = setup(t);
   writeFiles(project, { 'CLAUDE.md': '# meu\n' });
   const result = await install(['docs', '--yes', '--on-conflict=backup']);
-  assert.equal(result.stdout, '## Padrões\n@docs/standards/README.md\n');
+  assert.equal(result.stdout, '## Padrões\n@.zhinan/docs/standards/README.md\n');
   assert.match(result.stderr, /instalado/);
   assert.equal(read('CLAUDE.md'), '# meu\n');
 });
@@ -233,12 +233,12 @@ test('scope inexistente lista os disponíveis e não grava', async (t) => {
 
 test('link simbólico na fonte não é instalado', async (t) => {
   const { repo, install, project } = setup(t);
-  repo.release({}, 'v2', { links: { 'docs/standards/atalho.md': '/etc/hosts' } });
+  repo.release({}, 'v2', { links: { '.zhinan/docs/standards/atalho.md': '/etc/hosts' } });
   assert.match((await install(['docs', '--yes'], 'v2')).stderr, /link simbólico/);
   assert.deepEqual(snapshot(project), {});
 });
 
-for (const link of ['docs', 'CLAUDE.md', '.zhinan']) {
+for (const link of ['CLAUDE.md', '.zhinan']) {
   test(`link simbólico no destino (${link}) impede toda a instalação`, async (t) => {
     const { install, project } = setup(t);
     symlinkSync(tempDir(t), join(project, link));
@@ -260,11 +260,11 @@ test('último destino inválido: nada é gravado', async (t) => {
 
 test('--plan lista cada arquivo e não altera nem pergunta', async (t) => {
   const { install, project } = setup(t);
-  writeFiles(project, { 'docs/standards/README.md': 'meu\n' });
+  writeFiles(project, { '.zhinan/docs/standards/README.md': 'meu\n' });
   const before = snapshot(project);
   const result = await install(['agents', '--plan'], 'v1', { answers: [] });
   assert.equal(result.code, 0, result.stderr);
-  assert.match(result.stderr, /estranho\s+perguntar\s+docs\/standards\/README\.md/);
+  assert.match(result.stderr, /estranho\s+perguntar\s+\.zhinan\/docs\/standards\/README\.md/);
   assert.match(result.stderr, /novo\s+instalar\s+\.claude\/agents\/zn-dev\.md/);
   assert.deepEqual(result.questions, []);
   assert.equal(result.stdout, '');
@@ -288,7 +288,7 @@ test('gerenciado intacto é atualizado com backup', async (t) => {
   releaseV2();
   const result = await install(['docs', '--yes'], 'v2');
   assert.equal(result.code, 0, result.stderr);
-  assert.equal(read('docs/standards/README.md'), '# Padrões v2\n');
+  assert.equal(read('.zhinan/docs/standards/README.md'), '# Padrões v2\n');
   const backup = Object.keys(snapshot(project)).find((p) => /^\.zhinan\/backup\/.+README\.md$/.test(p));
   assert.equal(read(backup), '# Padrões v1\n');
   assert.equal(lock().scopes.docs.version, '2.0.0');
@@ -296,25 +296,25 @@ test('gerenciado intacto é atualizado com backup', async (t) => {
 
 test('idêntico preexistente é registrado sem regravar; apagado volta como novo', async (t) => {
   const { install, project, lock, read } = setup(t);
-  writeFiles(project, { 'docs/standards/README.md': '# Padrões v1\n' });
+  writeFiles(project, { '.zhinan/docs/standards/README.md': '# Padrões v1\n' });
   await install(['docs', '--yes']);
-  assert.equal(lock().scopes.docs.files['docs/standards/README.md'].origin, 'preexisting');
-  rmSync(join(project, 'docs/standards/codigo.md'));
+  assert.equal(lock().scopes.docs.files['.zhinan/docs/standards/README.md'].origin, 'preexisting');
+  rmSync(join(project, '.zhinan/docs/standards/codigo.md'));
   const again = await install(['docs', '--yes']);
-  assert.match(again.stderr, /novo\s+instalar\s+docs\/standards\/codigo\.md/);
-  assert.equal(read('docs/standards/codigo.md'), '# Código v1\n');
+  assert.match(again.stderr, /novo\s+instalar\s+\.zhinan\/docs\/standards\/codigo\.md/);
+  assert.equal(read('.zhinan/docs/standards/codigo.md'), '# Código v1\n');
 });
 
 test('editado é preservado; versão nova vai para incoming; sem versão nova, não', async (t) => {
   const { install, project, read, releaseV2 } = setup(t);
   await install(['docs', '--yes']);
-  writeFiles(project, { 'docs/standards/README.md': 'minha edição\n', 'docs/standards/codigo.md': 'outra\n' });
+  writeFiles(project, { '.zhinan/docs/standards/README.md': 'minha edição\n', '.zhinan/docs/standards/codigo.md': 'outra\n' });
   releaseV2();
   const result = await install(['docs', '--yes'], 'v2');
   assert.equal(result.code, 0, result.stderr);
-  assert.equal(read('docs/standards/README.md'), 'minha edição\n');
-  assert.equal(read('.zhinan/incoming/docs/standards/README.md'), '# Padrões v2\n');
-  assert.equal(read('.zhinan/incoming/docs/standards/codigo.md'), undefined);
+  assert.equal(read('.zhinan/docs/standards/README.md'), 'minha edição\n');
+  assert.equal(read('.zhinan/incoming/.zhinan/docs/standards/README.md'), '# Padrões v2\n');
+  assert.equal(read('.zhinan/incoming/.zhinan/docs/standards/codigo.md'), undefined);
 });
 
 test('conflito interativo: padrão mantém, d mostra o diff, n não cria arquivo ao lado, b faz backup', async (t) => {
@@ -347,15 +347,15 @@ test('flag prevalece sobre o skip do scope; skip do manifesto resolve em CI', as
   manifest.scopes.docs.onConflict = 'skip';
   const files = { ...baseFiles(), 'kit.json': JSON.stringify(manifest) };
   const skipped = setup(t, files);
-  writeFiles(skipped.project, { 'docs/standards/README.md': 'meu\n' });
+  writeFiles(skipped.project, { '.zhinan/docs/standards/README.md': 'meu\n' });
   assert.equal((await skipped.install(['docs', '--yes'])).code, 0);
-  assert.equal(skipped.read('docs/standards/README.md'), 'meu\n');
-  assert.equal(skipped.lock().scopes.docs.files['docs/standards/README.md'].origin, 'kept');
+  assert.equal(skipped.read('.zhinan/docs/standards/README.md'), 'meu\n');
+  assert.equal(skipped.lock().scopes.docs.files['.zhinan/docs/standards/README.md'].origin, 'kept');
 
   const replaced = setup(t, files);
-  writeFiles(replaced.project, { 'docs/standards/README.md': 'meu\n' });
+  writeFiles(replaced.project, { '.zhinan/docs/standards/README.md': 'meu\n' });
   await replaced.install(['docs', '--yes', '--on-conflict=backup']);
-  assert.equal(replaced.read('docs/standards/README.md'), '# Padrões v1\n');
+  assert.equal(replaced.read('.zhinan/docs/standards/README.md'), '# Padrões v1\n');
 });
 
 test('conflito ask sem terminal falha, lista os arquivos e não grava', async (t) => {
@@ -421,8 +421,9 @@ test('árvore suja é recusada, --plan avisa e --allow-dirty libera', async (t) 
   assert.deepEqual(snapshot(project), before);
   assert.equal((await install(['docs', '--yes', '--allow-dirty'])).code, 0);
   const status = git('status', '--porcelain', '--untracked-files=all');
-  assert.match(status, /\.zhinan\/lock\.json/);
-  assert.doesNotMatch(status, /incoming|backup/);
+  // A pasta .zhinan/ inteira fica fora do git; só o .gitignore criado aparece.
+  assert.match(status, /\.gitignore/);
+  assert.doesNotMatch(status, /\.zhinan|incoming|backup/);
 });
 
 test('destino sem git: avisa e instala', async (t) => {
@@ -437,10 +438,10 @@ test('claude-md: cria, recompõe com scope instalado depois e preserva o restant
   const created = await install(['docs', 'claude-md', '--yes']);
   assert.equal(created.code, 0, created.stderr);
   assert.equal(created.stdout, '');
-  assert.equal(read('CLAUDE.md'), `${BEGIN}\n## Padrões\n@docs/standards/README.md\n<!-- zhinan:end -->\n`);
+  assert.equal(read('CLAUDE.md'), `${BEGIN}\n## Padrões\n@.zhinan/docs/standards/README.md\n<!-- zhinan:end -->\n`);
   const later = await install(['commands', '--yes']);
   assert.equal(later.stdout, '');
-  assert.match(read('CLAUDE.md'), /@docs\/standards\/README\.md\n\n## Fluxo/);
+  assert.match(read('CLAUDE.md'), /@\.zhinan\/docs\/standards\/README\.md\n\n## Fluxo/);
 });
 
 test('claude-md: acrescenta ao final; bloco editado é preservado e vai para incoming', async (t) => {
@@ -468,7 +469,7 @@ test('claude-md: marcadores inconsistentes não deixam gravar nada', async (t) =
 
 test('--json: stdout é um JSON válido, sem perguntas, e exige --yes ou --plan', async (t) => {
   const { install, project } = setup(t);
-  writeFiles(project, { 'docs/standards/README.md': 'meu\n' });
+  writeFiles(project, { '.zhinan/docs/standards/README.md': 'meu\n' });
   const refused = await install(['docs', '--json']);
   assert.equal(refused.code, 1);
   assert.match(refused.stderr, /--json exige/);
@@ -479,7 +480,7 @@ test('--json: stdout é um JSON válido, sem perguntas, e exige --yes ou --plan'
   assert.deepEqual(result.questions, []);
   const parsed = JSON.parse(result.stdout);
   assert.equal(parsed.status, 'applied');
-  assert.ok(parsed.files.some((file) => file.path === 'docs/standards/README.md' && file.action === 'manter'));
+  assert.ok(parsed.files.some((file) => file.path === '.zhinan/docs/standards/README.md' && file.action === 'manter'));
   assert.match(parsed.claude, /## Padrões/);
 });
 
@@ -489,8 +490,8 @@ test('status: sem lock; depois intacto, editado, ausente, mantido e não instala
   writeFiles(project, { '.claude/agents/zn-dev.md': 'meu\n' });
   await install(['agents', 'claude-md', '--yes', '--on-conflict=skip']);
   assert.match((await zhinan(project, ['status'])).stdout, /docs\s+1\.0\.0\s+intacto/);
-  writeFiles(project, { 'docs/standards/README.md': 'editado\n' });
-  rmSync(join(project, 'docs/standards/codigo.md'));
+  writeFiles(project, { '.zhinan/docs/standards/README.md': 'editado\n' });
+  rmSync(join(project, '.zhinan/docs/standards/codigo.md'));
   rmSync(repo.dir, { recursive: true });
   const { stdout } = await zhinan(project, ['status']);
   assert.match(stdout, /docs\s+1\.0\.0\s+1 editado\(s\) por você, 1 ausente\(s\)/);

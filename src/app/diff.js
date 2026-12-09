@@ -43,7 +43,8 @@ async function diffInstalled(options, lock, selected) {
   const installedVersion = async ({ commit, source }, path) => {
     const key = JSON.stringify([source, commit]);
     if (!fetched.has(key)) {
-      const kit = await loadKit({ source, ref: commit, cwd: root, gitOptions }, { requested: [], withCatalog: true });
+      // A versão instalada pode ser anterior à mudança dos docs para `.zhinan/docs`.
+      const kit = await loadKit({ source, ref: commit, cwd: root, gitOptions }, { requested: [], withCatalog: true, legacy: true });
       fetched.set(key, kit.catalog);
     }
     return fetched.get(key).get(path) ?? null;

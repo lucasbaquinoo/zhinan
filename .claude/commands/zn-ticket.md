@@ -15,6 +15,10 @@ Se `$ARGUMENTS` estiver vazio, peça o ID do ticket e pare.
 - Repasse ao próximo agente o resultado do anterior (caminhos e resumos).
 - Nos pontos marcados com PAUSA, pare e espere a resposta do usuário.
 - Nunca faça push, abra PR ou altere o Jira sem a aprovação da etapa 7.
+- Se um agente parar porque `.zhinan/docs/standards/README.md` não existe, pare
+  o fluxo e diga ao usuário para executar `zhinan install docs`.
+- O Jira é acessado pelo MCP `atlassian` ou, sem ele, por
+  `.claude/scripts/zn-jira.mjs`. Nunca leia `.zhinan/jira.json`.
 - Limite de 3 ciclos entre `zn-dev` e `zn-qa`, e 2 entre `zn-dev` e `zn-revisor`.
   Se estourar, pare e reporte o impasse.
 - Mantenha uma lista de tarefas com as etapas e atualize o status.

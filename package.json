@@ -1,6 +1,6 @@
 {
   "name": "zhinan",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "Instala o engineering-kit por scopes, sem quebrar projetos existentes",
   "license": "MIT",
   "repository": {
@@ -13,6 +13,6 @@
   "engines": { "node": ">=20.12" },
   "scripts": {
     "test": "node --test test/*.test.js",
-    "lint": "find bin src test -name '*.js' -print0 | xargs -0 -n1 node --check"
+    "lint": "find bin src test .claude/scripts \\( -name '*.js' -o -name '*.mjs' \\) -print0 | xargs -0 -n1 node --check"
   }
 }

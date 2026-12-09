@@ -25,7 +25,8 @@ function validateFile(scopeName, path, record) {
     if (path !== CLAUDE_FILE) fail(`caminho não permitido: ${JSON.stringify(path)}`);
   } else {
     try {
-      assertAllowedFile(path);
+      // Locks de versões anteriores registram os docs em `docs/`: só servem para retirá-los.
+      assertAllowedFile(path, { legacy: true });
     } catch (error) {
       if (error instanceof PathError) fail(error.message);
       throw error;

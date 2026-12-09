@@ -95,7 +95,7 @@ export function createPlainPresenter({ stdout, stderr, ask, json = false, gitOpt
     },
 
     showResult(result) {
-      const { verb, status, kit, items, backupDir, snippet } = result;
+      const { verb, status, kit, items, backupDir, snippet, notes = [] } = result;
       if (json) {
         out(
           JSON.stringify(
@@ -111,6 +111,7 @@ export function createPlainPresenter({ stdout, stderr, ask, json = false, gitOpt
               files: items.map(({ scope, path, state, action }) => ({ scope, path, state, action })),
               backup: backupDir,
               warnings,
+              notes,
               claude: snippet,
             },
             null,
@@ -135,6 +136,7 @@ export function createPlainPresenter({ stdout, stderr, ask, json = false, gitOpt
         log(`retirado do kit e mantido no projeto, sem gerenciamento: ${sanitizeText(item.path)}`);
       }
       if (backupDir) log(`backup: ${backupDir}`);
+      for (const note of notes) log(note);
       if (items.some((item) => item.action === ACTIONS.INCOMING)) log('compare com: zhinan diff');
       if (snippet) {
         log('\ninclua no seu CLAUDE.md o trecho abaixo:');

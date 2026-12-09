@@ -22,10 +22,10 @@ export function setup(t, files) {
 
   /** v2: padrões novos, agente alterado e um arquivo de padrões retirado. */
   // Um valor `undefined` em `changes` deixa o arquivo fora das alterações.
-  const releaseV2 = ({ manifest = {}, changes = {}, remove = ['docs/standards/codigo.md'] } = {}) => {
+  const releaseV2 = ({ manifest = {}, changes = {}, remove = ['.zhinan/docs/standards/codigo.md'] } = {}) => {
     const all = {
       'kit.json': JSON.stringify({ ...baseManifest(), ...manifest, version: '2.0.0' }),
-      'docs/standards/README.md': '# Padrões v2\n',
+      '.zhinan/docs/standards/README.md': '# Padrões v2\n',
       '.claude/agents/zn-dev.md': '---\nname: zn-dev\n---\nv2\n',
       ...changes,
     };

@@ -6,8 +6,9 @@
 ## Pré-requisitos
 
 - Node 20.12 ou superior e `git`.
-- Os agentes distribuídos pressupõem OpenSpec no projeto, Jira (MCP `atlassian`)
-  e GitHub (`gh`). A CLI não instala nem configura essas ferramentas.
+- Os agentes distribuídos pressupõem OpenSpec no projeto, Jira (MCP `atlassian`
+  ou o scope `jira`) e GitHub (`gh`). A CLI não instala nem configura essas
+  ferramentas.
 
 ## Instalação
 
@@ -23,7 +24,7 @@ O pacote do npm traz somente a CLI. O conteúdo do kit é lido do
 
 ```sh
 npx zhinan@latest install     # a mais recente
-npx zhinan@2.0.0 install      # uma versão específica
+npx zhinan@3.0.0 install      # uma versão específica
 ```
 
 Sem `@latest` ou `@X.Y.Z`, o `npx` pode usar uma cópia local antiga. Para ter o
@@ -76,6 +77,23 @@ Sem terminal interativo é preciso usar `--yes` ou `--plan`. O stdout carrega
 somente dados (listagem, trecho, estado ou JSON); o restante vai para o stderr.
 O código de saída é `0` em sucesso e `1` em erro, recusa ou cancelamento.
 
+## Entrar em um projeto que já usa o kit
+
+Os padrões de engenharia ficam em `.zhinan/docs/standards/`, que não vai para o
+git. Depois de clonar, cada pessoa instala o seu:
+
+```sh
+npx zhinan@latest install docs
+```
+
+Sem isso, os agentes avisam que os padrões faltam e param. Os agentes e o
+comando em `.claude/` continuam versionados.
+
+Como o `lock.json` também é local, um clone não sabe que esses arquivos vieram
+do zhinan. Para passar a atualizá-los nessa máquina, inclua os scopes no
+`install` (`install docs agents commands`); se a versão do kit for outra, eles
+aparecem como conflito, e `--on-conflict=backup` os substitui com backup.
+
 ## Depois de instalar
 
 ```sh
@@ -113,6 +131,27 @@ transição.
 - Um arquivo que você mantém no lugar do arquivo do kit continua sendo um
   conflito: a cada atualização vale a política, e sem terminal é preciso
   `--on-conflict`.
+
+### Migração dos docs para `.zhinan/docs/`
+
+Em projetos instalados com os padrões em `docs/standards/`:
+
+```sh
+npx zhinan@latest update --plan
+npx zhinan@latest update
+```
+
+- Os padrões passam para `.zhinan/docs/standards/`.
+- Arquivos antigos intactos saem, com backup. Os editados por você ficam em
+  `docs/standards/` e são listados; leve as suas mudanças para o novo local.
+- O bloco do `CLAUDE.md` passa a apontar para o novo local. Se você editou o
+  bloco, ele é preservado e a nova versão vai para `.zhinan/incoming/`. Se colou
+  o trecho à mão, troque `@docs/standards/README.md` por
+  `@.zhinan/docs/standards/README.md`.
+- `.zhinan/` passa a ser ignorada pelo git. Se o `lock.json` já estava
+  versionado, a CLI avisa; retire-o do índice com
+  `git rm -r --cached .zhinan`. Quem fizer `pull` desse commit perde o
+  `lock.json` local e precisa rodar o `install` de novo.
 
 ### `diff`
 
@@ -170,10 +209,55 @@ NO_COLOR=1 zhinan status
 
 | Scope | Conteúdo | Requer |
 |---|---|---|
-| `docs` | `docs/standards/` | |
-| `agents` | `.claude/agents/zn-*.md` | `docs` |
+| `docs` | `.zhinan/docs/standards/` | |
+| `agents` | `.claude/agents/zn-*.md` e `.claude/scripts/zn-bash-guard.mjs` | `docs` |
+| `jira` | `.claude/scripts/zn-jira.mjs` e `.zhinan/jira.json` | |
 | `commands` | `.claude/commands/zn-ticket.md` (`/zn-ticket`) | `agents` |
 | `claude-md` | bloco delimitado no `CLAUDE.md` | |
+
+## Jira sem o MCP
+
+Os agentes usam o MCP `atlassian` quando ele está habilitado. Sem ele, usam o
+script do scope `jira`:
+
+```sh
+zhinan install jira
+```
+
+Preencha `.zhinan/jira.json`:
+
+| Campo | Valor |
+|---|---|
+| `url` | endereço do Jira, somente `https://` |
+| `auth` | `basic` (Jira Cloud) ou `bearer` (Server/Data Center, com PAT) |
+| `email` | e-mail da conta; só em `basic` |
+| `token` | token de API ou PAT |
+| `project` | chave do projeto, como `PROJ`; opcional, pode ser removido |
+
+Prefira informar o token por variável de ambiente, que tem precedência sobre o
+campo `token`:
+
+```sh
+export JIRA_API_TOKEN=...
+```
+
+Com a variável definida, o arquivo continua necessário para `url`, `auth` e
+`email`. O config é seu: a CLI só o cria quando não existe, com modo `0600`
+(não aplicado no Windows), e não o atualiza nem remove. O token fica em texto
+puro, legível por outros processos do seu usuário.
+
+```sh
+node .claude/scripts/zn-jira.mjs get PROJ-123
+node .claude/scripts/zn-jira.mjs transitions PROJ-123
+node .claude/scripts/zn-jira.mjs comment PROJ-123 < texto.txt
+node .claude/scripts/zn-jira.mjs transition PROJ-123 "Em revisão"
+```
+
+Os agentes só comentam ou movem tickets com a sua aprovação. O `zn-analista`
+recebe `Bash` apenas para `get` e `transitions`: o hook `zn-bash-guard.mjs`
+bloqueia qualquer outro comando. O Claude Code só executa o hook em pasta
+confiável (aceite o diálogo de confiança ao abrir o projeto); fora disso, a
+restrição é só instrução do agente.
 
 ## CLAUDE.md
 
@@ -207,11 +291,17 @@ instalação falha sem gravar. Um arquivo editado só é substituído com
 
 ## A pasta `.zhinan/`
 
-| Caminho | Conteúdo | Versionar? |
-|---|---|---|
-| `lock.json` | origem, versão, commit e hash de cada arquivo | sim |
-| `backup/<data>/` | cópia de tudo que foi substituído | não |
-| `incoming/` | versões do kit para você revisar | não |
+| Caminho | Conteúdo |
+|---|---|
+| `lock.json` | origem, versão, commit e hash de cada arquivo |
+| `docs/standards/` | padrões de engenharia do scope `docs` |
+| `jira.json` | o seu config do Jira |
+| `backup/<data>/` | cópia de tudo que foi substituído |
+| `incoming/` | versões do kit para você revisar |
+
+Nada disso é versionado: `install` e `update` garantem a linha `.zhinan/` no
+`.gitignore` da raiz, criando o arquivo se preciso. O estado da instalação é,
+portanto, de cada máquina.
 
 Se a aplicação falhar, o estado anterior é restaurado. Se o processo for morto
 no meio, os originais substituídos estão em `backup/`. Depois de instalar, faça
@@ -227,17 +317,22 @@ O `kit.json` declara os scopes:
 ```json
 {
   "schema": 1,
-  "version": "2.0.0",
+  "version": "3.0.0",
   "scopes": {
-    "docs": { "description": "Padrões", "paths": ["docs/standards"], "onConflict": "skip", "claude": "claude/docs.md" },
+    "docs": { "description": "Padrões", "paths": [{ "from": "docs/standards", "to": ".zhinan/docs/standards" }], "onConflict": "skip", "claude": "claude/docs.md" },
     "claude-md": { "description": "Bloco no CLAUDE.md", "type": "claude-block" }
   }
 }
 ```
 
-`paths` aceita arquivos ou diretórios, sem globs, somente em `docs/`,
-`.claude/agents/` e `.claude/commands/`. Links simbólicos são recusados, com
+`paths` aceita arquivos ou diretórios, sem globs. Um texto indica origem igual
+ao destino; `{ "from": "docs/standards", "to": ".zhinan/docs/standards" }`
+separa os dois. Os destinos permitidos são `.zhinan/docs/`, `.claude/agents/`,
+`.claude/commands/` e `.claude/scripts/`. Links simbólicos são recusados, com
 limites de 500 arquivos e 1 MiB por arquivo.
+
+`userConfig` `{ "from": ..., "to": ".zhinan/jira.json" }` declara um arquivo do
+usuário, criado a partir de um modelo que só pode ter valores fictícios.
 
 Para lançar uma versão, mesmo que só o kit tenha mudado:
 

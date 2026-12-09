@@ -44,7 +44,7 @@ async function prepare(root, writes) {
     }
     const unchanged = write.content === null ? previous === null : previous?.equals(write.content);
     if (unchanged && write.renameFrom === undefined) continue;
-    prepared.push({ ...write, previous, mode: stats === null ? undefined : stats.mode & 0o777 });
+    prepared.push({ ...write, previous, mode: stats === null ? write.mode : stats.mode & 0o777 });
   }
   return prepared;
 }

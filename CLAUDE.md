@@ -10,6 +10,12 @@ ARQ-001) ao justificar decisões e em achados de revisão.
 
 @docs/standards/README.md
 
+## Usar os agentes neste repositório
+Os agentes em `.claude/agents/` leem os padrões em `.zhinan/docs/standards/`, e
+param se eles faltarem. Antes de usá-los aqui, rode `zhinan install docs` (a
+pasta `.zhinan/` já é ignorada). A cópia instalada vem da versão publicada: o
+fonte dos padrões continua em `docs/standards/`, e é lá que se edita.
+
 ## Fluxo de trabalho
 - Tickets são executados com `/zn-ticket PROJ-123` (subagentes em `.claude/agents/`).
 - Nunca trabalhe direto em `main`; nunca faça push, PR ou altere o Jira sem aprovação explícita.
