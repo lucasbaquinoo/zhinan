@@ -32,21 +32,21 @@ test('refs inválidas são rejeitadas', () => {
   assert.equal(parseRef('a'.repeat(40)).kind, 'commit');
 });
 
-const readDocs = (kit) => kit.readTree(['docs/standards']);
+const readDocs = (kit) => kit.readTree(['.zhinan/docs/standards']);
 const fetchFrom = (repo, ref, use = readDocs, options = {}) =>
   withKitSource({ source: repo.dir, ref, cwd: repo.dir, ...options }, use);
 
 test('obtém o conteúdo da tag, leve ou anotada, e não o da versão seguinte', async (t) => {
   const repo = createKitRepo(t);
-  repo.release({ 'docs/standards/README.md': '# v2\n' }, 'v2', { annotated: true });
-  const read = async (kit) => [kit.commit, (await kit.readFile('docs/standards/README.md')).toString()];
+  repo.release({ '.zhinan/docs/standards/README.md': '# v2\n' }, 'v2', { annotated: true });
+  const read = async (kit) => [kit.commit, (await kit.readFile('.zhinan/docs/standards/README.md')).toString()];
   assert.deepEqual(await fetchFrom(repo, 'v1', read), [repo.commit, '# Padrões v1\n']);
   assert.equal((await fetchFrom(repo, 'v2', read))[1], '# v2\n');
 });
 
 test('obtém pelo hash completo do commit', async (t) => {
   const repo = createKitRepo(t);
-  repo.release({ 'docs/standards/README.md': '# v2\n' }, 'v2');
+  repo.release({ '.zhinan/docs/standards/README.md': '# v2\n' }, 'v2');
   const files = await fetchFrom(repo, repo.commit);
   assert.equal(files.find((f) => f.path.endsWith('README.md')).content.toString(), '# Padrões v1\n');
 });
@@ -93,23 +93,23 @@ test('credencial da URL não aparece no erro', async (t) => {
 
 test('link simbólico no scope é rejeitado', async (t) => {
   const repo = createKitRepo(t);
-  repo.release({}, 'v2', { links: { 'docs/standards/atalho.md': '/etc/hosts' } });
+  repo.release({}, 'v2', { links: { '.zhinan/docs/standards/atalho.md': '/etc/hosts' } });
   await assert.rejects(fetchFrom(repo, 'v2'), /link simbólico/);
 });
 
 test('arquivo acima do limite é rejeitado', async (t) => {
-  const repo = createKitRepo(t, { ...baseFiles(), 'docs/standards/grande.md': 'x'.repeat(MAX_FILE_BYTES + 1) });
+  const repo = createKitRepo(t, { ...baseFiles(), '.zhinan/docs/standards/grande.md': 'x'.repeat(MAX_FILE_BYTES + 1) });
   await assert.rejects(fetchFrom(repo, 'v1'), /acima do limite/);
 });
 
 test('quantidade de arquivos acima do limite é rejeitada', async (t) => {
-  const many = Object.fromEntries(Array.from({ length: MAX_FILES + 1 }, (_, i) => [`docs/standards/${i}.md`, 'x']));
+  const many = Object.fromEntries(Array.from({ length: MAX_FILES + 1 }, (_, i) => [`.zhinan/docs/standards/${i}.md`, 'x']));
   const repo = createKitRepo(t, { ...baseFiles(), ...many });
   await assert.rejects(fetchFrom(repo, 'v1'), /limite de 500 arquivos/);
 });
 
 test('caminho declarado ausente é erro e texto da fonte é sanitizado', async (t) => {
   const repo = createKitRepo(t);
-  await assert.rejects(fetchFrom(repo, 'v1', (kit) => kit.readTree(['docs/nada'])), /não existe/);
+  await assert.rejects(fetchFrom(repo, 'v1', (kit) => kit.readTree(['.zhinan/docs/nada'])), /não existe/);
   assert.equal(sanitizeText('\u001b]0;titulo\u0007ok'), 'ok');
 });

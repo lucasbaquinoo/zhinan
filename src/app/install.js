@@ -4,7 +4,7 @@ import { hashOf } from '../domain/hash.js';
 import { serializeLock } from '../domain/lock.js';
 import { CLAUDE_SCOPE } from '../domain/manifest.js';
 import { pathKey } from '../domain/paths.js';
-import { ACTIONS, ORIGINS, classify, decideForeign, writesToProject } from '../domain/plan.js';
+import { ACTIONS, ORIGINS, classify, decideForeign, recorded, writesToProject } from '../domain/plan.js';
 import { baselineOf, movedRecords, recordFiles, recordFrom, replaceSuperseded, supersededScopes } from '../domain/records.js';
 import { redactCredentials, sanitizeText } from '../domain/text.js';
 import { INCOMING_DIR } from '../infra/apply.js';
@@ -12,6 +12,8 @@ import { canRename, gitState, readLockOrEmpty, readOptional } from '../infra/des
 import { applyWithProgress } from './apply.js';
 import { staleIncoming } from './incoming.js';
 import { loadKit } from './kit.js';
+import { planGitignore, warnTracked } from './gitignore.js';
+import { configNotes, planUserConfigs, warnPermissions } from './user-config.js';
 import { warnMoved } from './moved.js';
 
 function findRecord(lock, scope, path) {
@@ -112,7 +114,7 @@ function itemWrites(item) {
   }
   if (writesToProject(item.action)) {
     const content = isBlock ? writeBlock(item.current, item.content) : item.content;
-    return [{ path: item.path, content, expected: item.expected, backup: true }];
+    return [{ path: item.path, content, expected: item.expected, backup: true, ...(item.mode ? { mode: item.mode } : {}) }];
   }
   if (item.action === ACTIONS.INCOMING) {
     const content = isBlock ? Buffer.from(`${wrapBlock(item.content)}\n`) : item.content;
@@ -198,22 +200,26 @@ export async function install(options) {
   const files = await planFiles(root, kit, lock, flag);
   const superseded = supersededScopes(lock, files, kit);
   const block = await planBlock(root, kit, lock, flag, [...superseded.keys()]);
-  const planned = [...files, ...(block ? [block] : [])];
+  const configs = await planUserConfigs(root, kit);
+  const ignore = await planGitignore(root);
+  const planned = [...files, ...(block ? [block] : []), ...configs, ...(ignore ? [ignore] : [])];
 
   await checkWorkingTree(root, { ...options, warn: ui.warn });
+  await warnTracked(root, { gitOptions, warn: ui.warn });
   warnSourceChange(lock, kit, ui.warn);
+  warnPermissions(configs, ui.warn);
   warnRenames(planned, ui.warn);
   const handled = new Set(files.flatMap((item) => [item.path, item.renamedFrom]));
   warnMoved(movedRecords(lock, [...new Set([...kit.resolved, ...superseded.keys()])], handled, kit.manifest), lock, ui.warn);
   ui.showPlan(kit, planned);
-  if (planOnly) return { verb: 'instalado', status: 'plan', kit, items: planned, backupDir: null, snippet: null };
+  if (planOnly) return { verb: 'instalado', status: 'plan', kit, items: planned, backupDir: null, snippet: null, notes: [] };
 
   const { items, confirmed } = await resolveConflicts(planned, options);
   if (!confirmed && !(await ui.confirm(items))) throw new CancelledError('cancelado: nada foi alterado');
 
-  const lockContent = Buffer.from(serializeLock(nextLock(lock, kit, items, superseded)));
-  const change = { writes: [...toWrites(items), ...(await staleIncoming(root, items))], lock: lockContent };
+  const lockContent = Buffer.from(serializeLock(nextLock(lock, kit, recorded(items), superseded)));
+  const change = { writes: [...toWrites(items), ...(await staleIncoming(root, recorded(items)))], lock: lockContent };
   const { backupDir } = await applyWithProgress(root, change, { ui, items, now, beforeWrite });
   const snippet = block ? null : composeFragments(kit.resolved.map((name) => kit.fragments.get(name))) || null;
-  return { verb: 'instalado', status: 'applied', kit, items, backupDir, snippet };
+  return { verb: 'instalado', status: 'applied', kit, items, backupDir, snippet, notes: configNotes(items) };
 }

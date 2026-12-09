@@ -6,10 +6,10 @@ import { gitEnvironment } from '../src/infra/git.js';
 import { originAt, tempDir, writeFiles, zhinan } from './support/fixtures.js';
 import { baseFiles, baseManifest, setup } from './support/ciclo.js';
 
-const README = 'docs/standards/README.md';
-const OLD = 'docs/standards/Foo.md';
-const NEW = 'docs/standards/foo.md';
-const names = (kit) => readdirSync(join(kit.project, 'docs/standards')).filter((name) => /^foo\.md$/i.test(name));
+const README = '.zhinan/docs/standards/README.md';
+const OLD = '.zhinan/docs/standards/Foo.md';
+const NEW = '.zhinan/docs/standards/foo.md';
+const names = (kit) => readdirSync(join(kit.project, '.zhinan/docs/standards')).filter((name) => /^foo\.md$/i.test(name));
 
 function renamed(t, content = 'foo v1\n') {
   const kit = setup(t, { ...baseFiles(), [OLD]: 'foo v1\n' });
@@ -82,45 +82,45 @@ test('renomeação só de maiúsculas: falha restaura nome e conteúdo', async (
 
 const shared = (scopes, extra = {}) => ({
   'kit.json': JSON.stringify({ schema: 1, version: '1.0.0', scopes }),
-  'docs/x.md': 'x v1\n',
+  '.zhinan/docs/x.md': 'x v1\n',
   ...extra,
 });
 const scope = (...paths) => ({ description: 's', paths });
 
 test('compartilhado: registrado nos dois e preservado ao remover um', async (t) => {
-  const kit = setup(t, shared({ a: scope('docs/x.md'), b: scope('docs/x.md') }));
+  const kit = setup(t, shared({ a: scope('.zhinan/docs/x.md'), b: scope('.zhinan/docs/x.md') }));
   await kit.install('a', 'b');
-  assert.ok(kit.lock().scopes.b.files['docs/x.md']);
+  assert.ok(kit.lock().scopes.b.files['.zhinan/docs/x.md']);
 
   assert.equal((await kit.run(['remove', 'a', '--yes'])).code, 0);
 
-  assert.equal(kit.read('docs/x.md'), 'x v1\n');
+  assert.equal(kit.read('.zhinan/docs/x.md'), 'x v1\n');
 });
 
 test('compartilhado: install de um não faz o outro parecer editado', async (t) => {
-  const scopes = { a: scope('docs/x.md'), b: scope('docs/x.md') };
+  const scopes = { a: scope('.zhinan/docs/x.md'), b: scope('.zhinan/docs/x.md') };
   const kit = setup(t, shared(scopes));
   await kit.install('b');
-  kit.repo.release(shared(scopes, { 'docs/x.md': 'x v2\n' }), 'v2');
+  kit.repo.release(shared(scopes, { '.zhinan/docs/x.md': 'x v2\n' }), 'v2');
 
   await kit.run(['install', 'a', '--yes'], kit.at('v2'));
 
-  assert.equal(kit.lock().scopes.b.files['docs/x.md'].hash, kit.lock().scopes.a.files['docs/x.md'].hash);
+  assert.equal(kit.lock().scopes.b.files['.zhinan/docs/x.md'].hash, kit.lock().scopes.a.files['.zhinan/docs/x.md'].hash);
   assert.doesNotMatch((await kit.run(['status'])).stdout, /editado/);
 });
 
 test('compartilhado: retirado de um scope atualizado permanece para o outro', async (t) => {
-  const kit = setup(t, shared({ a: scope('docs/x.md'), b: scope('docs/x.md') }));
+  const kit = setup(t, shared({ a: scope('.zhinan/docs/x.md'), b: scope('.zhinan/docs/x.md') }));
   await kit.install('a', 'b');
-  kit.repo.release(shared({ a: scope('docs/y.md'), b: scope('docs/y.md') }, { 'docs/y.md': 'y\n' }), 'v2', { remove: ['docs/x.md'] });
-  rmSync(join(kit.repo.dir, 'docs/x.md'), { force: true });
+  kit.repo.release(shared({ a: scope('.zhinan/docs/y.md'), b: scope('.zhinan/docs/y.md') }, { '.zhinan/docs/y.md': 'y\n' }), 'v2', { remove: ['.zhinan/docs/x.md'] });
+  rmSync(join(kit.repo.dir, '.zhinan/docs/x.md'), { force: true });
 
   const result = await kit.update(['a', '--yes']);
 
   assert.equal(result.code, 0, result.stderr);
-  assert.equal(kit.read('docs/x.md'), 'x v1\n');
-  assert.equal(kit.lock().scopes.a.files['docs/x.md'], undefined);
-  assert.ok(kit.lock().scopes.b.files['docs/x.md']);
+  assert.equal(kit.read('.zhinan/docs/x.md'), 'x v1\n');
+  assert.equal(kit.lock().scopes.a.files['.zhinan/docs/x.md'], undefined);
+  assert.ok(kit.lock().scopes.b.files['.zhinan/docs/x.md']);
 });
 
 test('scope renomeado: arquivos seguem registrados e passam ao novo dono', async (t) => {
@@ -147,13 +147,13 @@ test('arquivo movido para scope não instalado: continua registrado e é avisado
   const kit = setup(t);
   await kit.install('docs');
   const manifest = baseManifest().scopes;
-  const scopes = { ...manifest, docs: { ...manifest.docs, paths: [README] }, extra: scope('docs/standards/codigo.md') };
+  const scopes = { ...manifest, docs: { ...manifest.docs, paths: [README] }, extra: scope('.zhinan/docs/standards/codigo.md') };
   kit.releaseV2({ manifest: { scopes }, remove: [] });
 
   const result = await kit.update(['--yes']);
 
   assert.equal(result.code, 0, result.stderr);
-  assert.ok(kit.lock().scopes.docs.files['docs/standards/codigo.md']);
+  assert.ok(kit.lock().scopes.docs.files['.zhinan/docs/standards/codigo.md']);
   assert.match(result.stderr, /zhinan install extra/);
 });
 
@@ -220,7 +220,7 @@ test('ssh: precedência do ambiente', () => {
 test('retirado já apagado pelo usuário não é listado como mantido', async (t) => {
   const kit = setup(t);
   await kit.install('docs');
-  rmSync(join(kit.project, 'docs/standards/codigo.md'));
+  rmSync(join(kit.project, '.zhinan/docs/standards/codigo.md'));
   kit.releaseV2();
 
   const result = await kit.update(['--yes']);
@@ -260,7 +260,7 @@ test('scope renomeado instalado sem update: o bloco não duplica o fragmento', a
   const kit = setup(t);
   await kit.install('docs', 'claude-md');
   const { docs, 'claude-md': block } = baseManifest().scopes;
-  kit.releaseV2({ manifest: { scopes: { standards: docs, 'claude-md': block } }, changes: { 'docs/standards/codigo.md': '# Código v2\n' }, remove: [] });
+  kit.releaseV2({ manifest: { scopes: { standards: docs, 'claude-md': block } }, changes: { '.zhinan/docs/standards/codigo.md': '# Código v2\n' }, remove: [] });
 
   const result = await kit.run(['install', 'standards', '--yes'], kit.at('v2'));
 
@@ -302,23 +302,23 @@ test('update parcial que traz a dependência renomeada não duplica o fragmento'
 test('scope renomeado com um arquivo retirado: fragmento antigo sai e a sobra fica registrada', async (t) => {
   const kit = setup(t);
   await kit.install('docs', 'claude-md');
-  kit.releaseV2(renamedKit({ 'claude/docs.md': '## Padrões novos\n' }, ['docs/standards/codigo.md']));
+  kit.releaseV2(renamedKit({ 'claude/docs.md': '## Padrões novos\n' }, ['.zhinan/docs/standards/codigo.md']));
 
   const result = await kit.run(['install', 'standards', '--yes'], kit.at('v2'));
 
   assert.equal(result.code, 0, result.stderr);
   assert.equal(headings(kit), 1);
   assert.equal(kit.lock().scopes.docs.fragment, null);
-  assert.deepEqual(Object.keys(kit.lock().scopes.docs.files), ['docs/standards/codigo.md']);
+  assert.deepEqual(Object.keys(kit.lock().scopes.docs.files), ['.zhinan/docs/standards/codigo.md']);
 });
 
 test('diff de compartilhado usa a versão de onde veio o hash registrado', async (t) => {
-  const scopes = { a: scope('docs/x.md'), b: scope('docs/x.md') };
+  const scopes = { a: scope('.zhinan/docs/x.md'), b: scope('.zhinan/docs/x.md') };
   const kit = setup(t, shared(scopes));
   await kit.install('a', 'b');
-  kit.repo.release(shared(scopes, { 'docs/x.md': 'x v2\n' }), 'v2');
+  kit.repo.release(shared(scopes, { '.zhinan/docs/x.md': 'x v2\n' }), 'v2');
   assert.equal((await kit.update(['a', '--yes'])).code, 0);
-  kit.edit('docs/x.md');
+  kit.edit('.zhinan/docs/x.md');
 
   const result = await kit.run(['diff', 'b']);
 
@@ -330,10 +330,10 @@ test('diff de arquivo movido compara com a versão que está registrada', async 
   const kit = setup(t);
   await kit.install('docs');
   const manifest = baseManifest().scopes;
-  const scopes = { ...manifest, docs: { ...manifest.docs, paths: [README] }, extra: scope('docs/standards/codigo.md') };
-  kit.releaseV2({ manifest: { scopes }, changes: { 'docs/standards/codigo.md': '# Código v2\n' }, remove: [] });
+  const scopes = { ...manifest, docs: { ...manifest.docs, paths: [README] }, extra: scope('.zhinan/docs/standards/codigo.md') };
+  kit.releaseV2({ manifest: { scopes }, changes: { '.zhinan/docs/standards/codigo.md': '# Código v2\n' }, remove: [] });
   assert.equal((await kit.update(['--yes'])).code, 0);
-  kit.edit('docs/standards/codigo.md');
+  kit.edit('.zhinan/docs/standards/codigo.md');
 
   const result = await kit.run(['diff']);
 
@@ -342,17 +342,17 @@ test('diff de arquivo movido compara com a versão que está registrada', async 
 });
 
 test('remover um scope não afeta a pendência nem o gerenciamento do compartilhado', async (t) => {
-  const scopes = { a: scope('docs/x.md'), b: scope('docs/x.md') };
+  const scopes = { a: scope('.zhinan/docs/x.md'), b: scope('.zhinan/docs/x.md') };
   const kit = setup(t, shared(scopes));
   await kit.install('a', 'b');
-  kit.edit('docs/x.md');
-  kit.repo.release(shared(scopes, { 'docs/x.md': 'x v2\n' }), 'v2');
+  kit.edit('.zhinan/docs/x.md');
+  kit.repo.release(shared(scopes, { '.zhinan/docs/x.md': 'x v2\n' }), 'v2');
   await kit.update(['--yes']);
 
   const result = await kit.run(['remove', 'a', '--yes']);
 
   assert.equal(result.code, 0, result.stderr);
-  assert.equal(kit.read('.zhinan/incoming/docs/x.md'), 'x v2\n');
+  assert.equal(kit.read('.zhinan/incoming/.zhinan/docs/x.md'), 'x v2\n');
   assert.doesNotMatch(result.stderr, /sem gerenciamento/);
 });
 
@@ -386,26 +386,26 @@ test('renomeação vinda de outra fonte no update', async (t) => {
 });
 
 test('scope não atualizado mantém o registro do compartilhado que só o outro declara agora', async (t) => {
-  const kit = setup(t, shared({ a: scope('docs/x.md'), b: scope('docs/x.md') }));
+  const kit = setup(t, shared({ a: scope('.zhinan/docs/x.md'), b: scope('.zhinan/docs/x.md') }));
   await kit.install('a', 'b');
-  kit.repo.release(shared({ a: scope('docs/x.md'), b: scope('docs/y.md') }, { 'docs/x.md': 'x v2\n', 'docs/y.md': 'y\n' }), 'v2');
+  kit.repo.release(shared({ a: scope('.zhinan/docs/x.md'), b: scope('.zhinan/docs/y.md') }, { '.zhinan/docs/x.md': 'x v2\n', '.zhinan/docs/y.md': 'y\n' }), 'v2');
   assert.equal((await kit.update(['a', '--yes'])).code, 0);
-  assert.ok(kit.lock().scopes.b.files['docs/x.md']);
+  assert.ok(kit.lock().scopes.b.files['.zhinan/docs/x.md']);
 
   assert.equal((await kit.run(['remove', 'a', '--yes'])).code, 0);
 
-  assert.equal(kit.read('docs/x.md'), 'x v2\n');
+  assert.equal(kit.read('.zhinan/docs/x.md'), 'x v2\n');
 });
 
 test('scope retirado do kit, fora da execução, mantém o compartilhado', async (t) => {
-  const kit = setup(t, shared({ a: scope('docs/x.md'), b: scope('docs/x.md') }));
+  const kit = setup(t, shared({ a: scope('.zhinan/docs/x.md'), b: scope('.zhinan/docs/x.md') }));
   await kit.install('a', 'b');
-  kit.repo.release(shared({ a: scope('docs/x.md') }), 'v2');
+  kit.repo.release(shared({ a: scope('.zhinan/docs/x.md') }), 'v2');
   assert.equal((await kit.update(['a', '--yes'])).code, 0);
 
   assert.equal((await kit.run(['remove', 'a', '--yes'])).code, 0);
 
-  assert.equal(kit.read('docs/x.md'), 'x v1\n');
+  assert.equal(kit.read('.zhinan/docs/x.md'), 'x v1\n');
 });
 
 test('nome novo ocupado depois do plano não é sobrescrito', async (t) => {
@@ -449,7 +449,7 @@ test('install de scope dividido avisa sobre o que ficou para trás', async (t) =
   const kit = setup(t);
   await kit.install('docs');
   const { docs } = baseManifest().scopes;
-  const scopes = { standards: { ...docs, paths: [README] }, extra: scope('docs/standards/codigo.md') };
+  const scopes = { standards: { ...docs, paths: [README] }, extra: scope('.zhinan/docs/standards/codigo.md') };
   kit.releaseV2({ manifest: { scopes }, changes: { 'claude/commands.md': undefined }, remove: [] });
 
   const result = await kit.run(['install', 'standards', '--yes'], kit.at('v2'));

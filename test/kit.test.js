@@ -31,15 +31,39 @@ test('nenhum conteúdo distribuído cita um agente sem o prefixo', () => {
 
 test('todo caminho e fragmento declarado no kit.json existe', () => {
   for (const scope of Object.values(kit.scopes)) {
-    for (const path of [...(scope.paths ?? []), ...(scope.claude ? [scope.claude] : [])]) {
+    const sources = (scope.paths ?? []).map((entry) => entry.from ?? entry);
+    for (const path of [...sources, ...(scope.claude ? [scope.claude] : []), ...(scope.userConfig ? [scope.userConfig.from] : [])]) {
       assert.ok(existsSync(join(root, path)), path);
     }
   }
 });
 
 test('nada gerado pelo OpenSpec nem interno ao projeto é distribuído', () => {
-  const distributed = Object.values(kit.scopes).flatMap((scope) => (scope.paths ?? []).flatMap(filesOf));
-  for (const path of distributed) {
-    assert.match(path, /^(docs\/standards\/|\.claude\/agents\/zn-|\.claude\/commands\/zn-ticket\.md$)/);
+  const sources = Object.values(kit.scopes).flatMap((scope) => (scope.paths ?? []).map((entry) => entry.from ?? entry));
+  for (const path of sources.flatMap(filesOf)) {
+    assert.match(path, /^(docs\/standards\/|\.claude\/agents\/zn-|\.claude\/commands\/zn-ticket\.md$|\.claude\/scripts\/zn-(jira|bash-guard)\.mjs$)/);
   }
+});
+
+test('o kit.json instala os docs em .zhinan/docs e declara o scope jira', async () => {
+  const { parseManifest } = await import('../src/domain/manifest.js');
+  const manifest = parseManifest(read('kit.json'));
+
+  assert.deepEqual(manifest.scopes.get('docs').entries, [{ from: 'docs/standards', to: '.zhinan/docs/standards' }]);
+  assert.deepEqual(manifest.scopes.get('jira').paths, ['.claude/scripts/zn-jira.mjs']);
+  assert.deepEqual(manifest.scopes.get('jira').userConfig, { from: 'claude/jira.template.json', to: '.zhinan/jira.json' });
+  assert.deepEqual(manifest.scopes.get('jira').requires, []);
+});
+
+test('o fragmento do CLAUDE.md aponta para os docs em .zhinan/docs', () => {
+  assert.match(read('claude/docs.md'), /^@\.zhinan\/docs\/standards\/README\.md$/m);
+  assert.doesNotMatch(read('claude/docs.md'), /@docs\/standards/);
+});
+
+test('o modelo do config do Jira só tem valores fictícios e é recusado como não preenchido', async () => {
+  const { assertPlaceholderTemplate, isPlaceholder } = await import('../src/domain/user-config.js');
+  assertPlaceholderTemplate(read('claude/jira.template.json'), 'claude/jira.template.json');
+  const template = JSON.parse(read('claude/jira.template.json'));
+  for (const field of ['url', 'email', 'token', 'project']) assert.ok(isPlaceholder(template[field]), field);
+  assert.ok(['basic', 'bearer'].includes(template.auth));
 });

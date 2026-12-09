@@ -6,7 +6,7 @@ import { ClaudeBlockError, LockError, ManifestError, PathError, UsageError } fro
 import { hashOf } from '../src/domain/hash.js';
 import { emptyLock, parseLock, serializeLock } from '../src/domain/lock.js';
 import { parseManifest } from '../src/domain/manifest.js';
-import { assertAllowedFile, assertNoCaseCollisions } from '../src/domain/paths.js';
+import { assertAllowedFile, assertNoCaseCollisions, assertUserConfigDestination } from '../src/domain/paths.js';
 import { ACTIONS, ORIGINS, STATES, classify, conflictPolicy, decideForeign } from '../src/domain/plan.js';
 import { redactCredentials, sanitizeText } from '../src/domain/text.js';
 import { baseManifest } from './support/fixtures.js';
@@ -51,22 +51,80 @@ for (const [label, content] of [
   });
 }
 
+test('paths aceita origem e destino distintos e normaliza as entradas', () => {
+  const { scopes } = parseManifest(withScope('docs', { paths: [{ from: 'docs/standards', to: '.zhinan/docs/standards' }] }));
+  const docs = scopes.get('docs');
+  assert.deepEqual(docs.entries, [{ from: 'docs/standards', to: '.zhinan/docs/standards' }]);
+  assert.deepEqual(docs.paths, ['.zhinan/docs/standards']);
+  assert.deepEqual(scopes.get('agents').entries, [{ from: '.claude/agents', to: '.claude/agents' }]);
+});
+
+test('userConfig válido é lido e o destino é fixo', () => {
+  const userConfig = { from: 'claude/jira.template.json', to: '.zhinan/jira.json' };
+  const manifest = parseManifest(withScope('agents', { userConfig }));
+  assert.deepEqual(manifest.scopes.get('agents').userConfig, userConfig);
+  assert.equal(manifest.scopes.get('docs').userConfig, null);
+});
+
+test('destinos de versões anteriores no manifesto só valem com legacy', () => {
+  const content = withScope('docs', { paths: ['docs/standards'] });
+  assert.throws(() => parseManifest(content), ManifestError);
+  assert.deepEqual(parseManifest(content, { legacy: true }).scopes.get('docs').paths, ['docs/standards']);
+});
+
+for (const [label, patch] of [
+  ['entrada sem to', { paths: [{ from: 'docs/standards' }] }],
+  ['entrada com campo extra', { paths: [{ from: 'docs/standards', to: '.zhinan/docs/standards', modo: '0777' }] }],
+  ['entrada com tipo errado', { paths: [{ from: 1, to: '.zhinan/docs/standards' }] }],
+  ['destino fora da lista', { paths: [{ from: 'docs/standards', to: 'src/app' }] }],
+  ['destino em docs/', { paths: [{ from: 'docs/standards', to: 'docs/standards' }] }],
+  ['destino no estado da CLI', { paths: [{ from: 'docs/standards', to: '.zhinan/backup' }] }],
+  ['destino com travessia', { paths: [{ from: 'docs/standards', to: '.zhinan/docs/../../x' }] }],
+  ['origem com travessia', { paths: [{ from: '../fora', to: '.zhinan/docs/x' }] }],
+  ['origem absoluta', { paths: [{ from: '/etc', to: '.zhinan/docs/x' }] }],
+  ['userConfig em outro destino', { userConfig: { from: 'a.json', to: '.zhinan/outro.json' } }],
+  ['userConfig fora de .zhinan', { userConfig: { from: 'a.json', to: 'jira.json' } }],
+  ['userConfig com campo extra', { userConfig: { from: 'a.json', to: '.zhinan/jira.json', modo: 1 } }],
+  ['userConfig sem from', { userConfig: { to: '.zhinan/jira.json' } }],
+  ['userConfig com origem insegura', { userConfig: { from: '../a.json', to: '.zhinan/jira.json' } }],
+  ['userConfig que não é objeto', { userConfig: '.zhinan/jira.json' }],
+]) {
+  test(`manifesto rejeitado: ${label}`, () => {
+    assert.throws(() => parseManifest(withScope('docs', patch)), ManifestError);
+  });
+}
+
+test('claude-md não aceita userConfig', () => {
+  const content = withScope('claude-md', { userConfig: { from: 'a.json', to: '.zhinan/jira.json' } });
+  assert.throws(() => parseManifest(content), ManifestError);
+});
+
 for (const path of [
   '../fora.md',
   '/tmp/x.md',
-  'docs/../.claude/settings.json',
+  '.zhinan/docs/../.claude/settings.json',
   '.claude/settings.json',
   '.claude/settings.local.json',
   '.git/hooks/pre-commit',
-  'docs/.git/config',
-  'docs/.GIT/config',
+  '.zhinan/docs/.git/config',
+  '.zhinan/docs/.GIT/config',
+  '.zhinan/docs/claude.md',
   '.zhinan/lock.json',
+  '.zhinan/backup/2026/x.md',
+  '.zhinan/incoming/x.md',
+  '.zhinan/jira.json',
+  '.zhinan/tmp-1/x.md',
+  '.ZHINAN/docs/x.md',
+  '.Zhinan/docs/standards/README.md',
   'CLAUDE.md',
-  'docs/claude.md',
   '.github/workflows/ci.yml',
+  '.zhinan/docs',
+  '.zhinan/docs\\x.md',
+  '.zhinan/docs/\u001b[31m.md',
+  // `docs/` era o destino de versões anteriores do kit.
+  'docs/standards/README.md',
+  'docs/x.md',
   'docs',
-  'docs\\x.md',
-  'docs/\u001b[31m.md',
 ]) {
   test(`destino rejeitado: ${JSON.stringify(path)}`, () => {
     assert.throws(() => assertAllowedFile(path), PathError);
@@ -74,8 +132,27 @@ for (const path of [
 }
 
 test('destinos permitidos são aceitos', () => {
-  for (const path of ['docs/standards/README.md', '.claude/agents/zn-dev.md', '.claude/commands/zn-ticket.md']) {
+  for (const path of [
+    '.zhinan/docs/standards/README.md',
+    '.claude/agents/zn-dev.md',
+    '.claude/commands/zn-ticket.md',
+    '.claude/scripts/zn-jira.mjs',
+  ]) {
     assert.equal(assertAllowedFile(path), path);
+  }
+});
+
+test('destinos de versões anteriores só valem com legacy, e continuam sujeitos às proibições', () => {
+  assert.equal(assertAllowedFile('docs/standards/README.md', { legacy: true }), 'docs/standards/README.md');
+  for (const path of ['docs', 'docs/CLAUDE.md', 'docs/.git/config', 'docs/../src/app.js', '.zhinan/lock.json', 'src/app.js']) {
+    assert.throws(() => assertAllowedFile(path, { legacy: true }), PathError, path);
+  }
+});
+
+test('o destino da configuração do usuário é um só', () => {
+  assert.equal(assertUserConfigDestination('.zhinan/jira.json'), '.zhinan/jira.json');
+  for (const path of ['.zhinan/outro.json', '.zhinan/docs/jira.json', 'jira.json', '../.zhinan/jira.json', '.ZHINAN/jira.json']) {
+    assert.throws(() => assertUserConfigDestination(path), PathError, path);
   }
 });
 
@@ -199,9 +276,14 @@ const lockWith = (path, scope = 'docs') => ({
 });
 
 test('lock: gravação e leitura', () => {
-  const lock = lockWith('docs/a.md');
+  const lock = lockWith('.zhinan/docs/a.md');
   assert.deepEqual(parseLock(serializeLock(lock)), lock);
   assert.ok(parseLock(serializeLock(lockWith('CLAUDE.md', 'claude-md'))));
+});
+
+test('lock de versão anterior, com docs em docs/, é aceito para retirada', () => {
+  const lock = lockWith('docs/standards/README.md');
+  assert.deepEqual(parseLock(serializeLock(lock)), lock);
 });
 
 for (const [label, content] of [
@@ -210,7 +292,10 @@ for (const [label, content] of [
   ['travessia', serializeLock(lockWith('docs/../../x'))],
   ['destino sensível', serializeLock(lockWith('.git/config'))],
   ['CLAUDE.md fora do claude-md', serializeLock(lockWith('CLAUDE.md'))],
-  ['hash malformado', serializeLock(lockWith('docs/a.md')).replace(kit, 'x')],
+  ['hash malformado', serializeLock(lockWith('.zhinan/docs/a.md')).replace(kit, 'x')],
+  ['estado da CLI', serializeLock(lockWith('.zhinan/backup/a.md'))],
+  ['configuração do usuário', serializeLock(lockWith('.zhinan/jira.json'))],
+  ['legado com proibido', serializeLock(lockWith('docs/CLAUDE.md'))],
 ]) {
   test(`lock rejeitado: ${label}`, () => {
     assert.throws(() => parseLock(content), LockError);

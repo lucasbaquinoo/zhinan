@@ -9,6 +9,8 @@ export const STATES = {
   PROJECT: 'do projeto',
   MISSING: 'ausente',
   RETIRED: 'retirado do kit',
+  CONFIG_NEW: 'novo, não gerenciado',
+  CONFIG_KEPT: 'preservado, não gerenciado',
 };
 
 export const ACTIONS = {
@@ -88,3 +90,6 @@ export const writesToProject = (action) =>
   action === ACTIONS.INSTALL || action === ACTIONS.UPDATE || action === ACTIONS.REPLACE;
 
 export const changesProject = (action) => writesToProject(action) || action === ACTIONS.REMOVE;
+
+/** Só arquivos e o bloco entram no lock; configuração do usuário e `.gitignore` não. */
+export const recorded = (items) => items.filter((item) => item.kind === 'file' || item.kind === 'block');

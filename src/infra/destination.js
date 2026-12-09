@@ -64,6 +64,13 @@ export async function gitState(root, gitOptions = {}) {
   return status.stdout.length === 0 ? 'clean' : 'dirty';
 }
 
+/** Arquivos que o git do destino já rastreia sob `path`; vazio se não houver repositório. */
+export async function trackedFiles(root, path, gitOptions = {}) {
+  const result = await runGit(['-c', 'core.fsmonitor=false', 'ls-files', '-z', '--', path], { ...gitOptions, cwd: root });
+  if (result.code !== 0) return [];
+  return result.stdout.toString('utf8').split('\0').filter(Boolean);
+}
+
 const sameInode = (first, second) => first.dev === second.dev && first.ino === second.ino;
 
 /**

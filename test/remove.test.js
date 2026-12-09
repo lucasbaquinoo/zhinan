@@ -6,8 +6,8 @@ import { hashOf } from '../src/domain/hash.js';
 import { baseFiles, setup } from './support/ciclo.js';
 import { tempDir, snapshot as snapshotOf, writeFiles } from './support/fixtures.js';
 
-const README = 'docs/standards/README.md';
-const CODE = 'docs/standards/codigo.md';
+const README = '.zhinan/docs/standards/README.md';
+const CODE = '.zhinan/docs/standards/codigo.md';
 const AGENT = '.claude/agents/zn-dev.md';
 const TICKET = '.claude/commands/zn-ticket.md';
 const BLOCK = '<!-- zhinan:begin -->';
@@ -32,12 +32,12 @@ test('remove: apaga os intactos com backup, mantém o editado e funciona sem a f
 });
 
 test('remove: diretórios vazios saem, mas nunca o destino permitido', async (t) => {
-  const kit = setup(t, { ...baseFiles(), 'docs/standards/sub/a.md': 'a\n' });
+  const kit = setup(t, { ...baseFiles(), '.zhinan/docs/standards/sub/a.md': 'a\n' });
   await kit.install('docs');
   await remove(kit, 'docs', '--yes');
   const files = kit.snapshot();
-  assert.equal(files['docs/standards/'], undefined);
-  assert.equal(files['docs/'], '');
+  assert.equal(files['.zhinan/docs/standards/'], undefined);
+  assert.equal(files['.zhinan/docs/'], '');
 });
 
 test('remove: arquivo preexistente ou mantido não é removido', async (t) => {
@@ -60,7 +60,7 @@ test('remove: o plano é exibido e recusar ou --plan não altera nada', async (t
 
   const planned = await remove(kit, 'docs', '--plan');
   assert.equal(planned.code, 0, planned.stderr);
-  assert.match(planned.stderr, /remover com backup\s+docs\/standards\/README\.md/);
+  assert.match(planned.stderr, /remover com backup\s+\.zhinan\/docs\/standards\/README\.md/);
   assert.equal((await remove(kit, 'docs')).code, 1);
   const refused = await kit.run(['remove', 'docs'], { answers: ['n'] });
   assert.equal(refused.code, 1);
@@ -135,7 +135,7 @@ test('remove: bloco editado é preservado e a nova composição vai para incomin
 
   assert.equal(result.code, 0, result.stderr);
   assert.equal(kit.read('CLAUDE.md'), edited);
-  assert.equal(kit.read('.zhinan/incoming/CLAUDE.md'), `${BLOCK}\n## Padrões\n@docs/standards/README.md\n<!-- zhinan:end -->\n`);
+  assert.equal(kit.read('.zhinan/incoming/CLAUDE.md'), `${BLOCK}\n## Padrões\n@.zhinan/docs/standards/README.md\n<!-- zhinan:end -->\n`);
 });
 
 test('remove: pendências em incoming do scope removido são apagadas', async (t) => {
@@ -186,7 +186,7 @@ test('lock adulterado não apaga nada fora dos destinos permitidos', async (t) =
   for (const [path, content] of [
     ['src/app.js', 'codigo\n'],
     ['CLAUDE.md', 'meu\n'],
-    ['docs/../src/app.js', 'codigo\n'],
+    ['.zhinan/docs/../src/app.js', 'codigo\n'],
     [join(outside, 'alvo.md'), 'fora\n'],
     ['.git/config', 'x'],
     ['.zhinan/lock.json', 'x'],
@@ -199,8 +199,8 @@ test('lock adulterado não apaga nada fora dos destinos permitidos', async (t) =
     assert.deepEqual(kit.snapshot(), before);
   }
 
-  symlinkSync(outside, join(kit.project, 'docs/fora'));
-  forged('docs/fora/alvo.md', 'fora\n');
+  symlinkSync(outside, join(kit.project, '.zhinan/docs/fora'));
+  forged('.zhinan/docs/fora/alvo.md', 'fora\n');
   const linked = await remove(kit, 'docs', '--yes');
   assert.equal(linked.code, 1);
   assert.match(linked.stderr, /link simbólico/);

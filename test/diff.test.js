@@ -4,7 +4,7 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setup } from './support/ciclo.js';
 
-const README = 'docs/standards/README.md';
+const README = '.zhinan/docs/standards/README.md';
 const diff = (kit, ...args) => kit.run(['diff', ...args]);
 
 test('diff: sem diferenças informa e termina com zero, sem precisar da fonte', async (t) => {

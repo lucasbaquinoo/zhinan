@@ -9,7 +9,7 @@ export const baseManifest = () => ({
   schema: 1,
   version: '1.0.0',
   scopes: {
-    docs: { description: 'Padrões', paths: ['docs/standards'], claude: 'claude/docs.md' },
+    docs: { description: 'Padrões', paths: ['.zhinan/docs/standards'], claude: 'claude/docs.md' },
     agents: { description: 'Agentes', paths: ['.claude/agents'], requires: ['docs'] },
     commands: { description: 'Comando', paths: ['.claude/commands/zn-ticket.md'], requires: ['agents'], claude: 'claude/commands.md' },
     'claude-md': { description: 'Bloco', type: 'claude-block' },
@@ -18,10 +18,10 @@ export const baseManifest = () => ({
 
 export const baseFiles = () => ({
   'kit.json': JSON.stringify(baseManifest()),
-  'claude/docs.md': '## Padrões\n@docs/standards/README.md\n',
+  'claude/docs.md': '## Padrões\n@.zhinan/docs/standards/README.md\n',
   'claude/commands.md': '## Fluxo\nUse `/zn-ticket`.\n',
-  'docs/standards/README.md': '# Padrões v1\n',
-  'docs/standards/codigo.md': '# Código v1\n',
+  '.zhinan/docs/standards/README.md': '# Padrões v1\n',
+  '.zhinan/docs/standards/codigo.md': '# Código v1\n',
   '.claude/agents/zn-dev.md': '---\nname: zn-dev\n---\n',
   '.claude/commands/zn-ticket.md': '# ticket\n',
 });

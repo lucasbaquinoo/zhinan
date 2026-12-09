@@ -1,17 +1,22 @@
 {
   "schema": 1,
-  "version": "2.0.0",
+  "version": "3.0.0",
   "scopes": {
     "docs": {
       "description": "Padrões de engenharia ARQ, SEC e COD",
-      "paths": ["docs/standards"],
+      "paths": [{ "from": "docs/standards", "to": ".zhinan/docs/standards" }],
       "onConflict": "skip",
       "claude": "claude/docs.md"
     },
     "agents": {
       "description": "Subagentes do fluxo de tickets",
-      "paths": [".claude/agents"],
+      "paths": [".claude/agents", ".claude/scripts/zn-bash-guard.mjs"],
       "requires": ["docs"]
+    },
+    "jira": {
+      "description": "Acesso ao Jira pela API quando o MCP não está habilitado",
+      "paths": [".claude/scripts/zn-jira.mjs"],
+      "userConfig": { "from": "claude/jira.template.json", "to": ".zhinan/jira.json" }
     },
     "commands": {
       "description": "Comando /zn-ticket",

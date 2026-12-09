@@ -4,8 +4,8 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { baseFiles, baseManifest, setup } from './support/ciclo.js';
 
-const README = 'docs/standards/README.md';
-const CODE = 'docs/standards/codigo.md';
+const README = '.zhinan/docs/standards/README.md';
+const CODE = '.zhinan/docs/standards/codigo.md';
 const AGENT = '.claude/agents/zn-dev.md';
 const incoming = (path) => `.zhinan/incoming/${path}`;
 const backups = (files) => Object.keys(files).filter((path) => path.startsWith('.zhinan/backup/') && !path.endsWith('/'));
@@ -39,7 +39,7 @@ test('update: arquivo editado permanece e a versão nova vai para incoming', asy
   assert.equal(result.code, 0, result.stderr);
   assert.equal(kit.read(README), '# Padrões v1\nminha edição\n');
   assert.equal(kit.read(incoming(README)), '# Padrões v2\n');
-  assert.match(result.stderr, /nova versão em \.zhinan\/incoming\/: docs\/standards\/README\.md/);
+  assert.match(result.stderr, /nova versão em \.zhinan\/incoming\/: \.zhinan\/docs\/standards\/README\.md/);
 });
 
 test('update: pendência continua enquanto vale, é substituída por versão nova e sai quando resolvida', async (t) => {
@@ -66,16 +66,16 @@ test('update: dependência nova entra no plano e é instalada', async (t) => {
   const kit = setup(t);
   await kit.install('agents');
   const manifest = baseManifest();
-  manifest.scopes.extra = { description: 'Extra', paths: ['docs/extra'] };
+  manifest.scopes.extra = { description: 'Extra', paths: ['.zhinan/docs/extra'] };
   manifest.scopes.agents.requires = ['docs', 'extra'];
-  kit.releaseV2({ manifest, changes: { 'docs/extra/novo.md': 'novo\n' } });
+  kit.releaseV2({ manifest, changes: { '.zhinan/docs/extra/novo.md': 'novo\n' } });
 
   const result = await kit.update(['agents', '--yes']);
 
   assert.equal(result.code, 0, result.stderr);
   assert.match(result.stderr, /adicionados por dependência: .*extra/);
   assert.match(result.stderr, /extra: não instalado -> 2\.0\.0/);
-  assert.equal(kit.read('docs/extra/novo.md'), 'novo\n');
+  assert.equal(kit.read('.zhinan/docs/extra/novo.md'), 'novo\n');
   assert.equal(kit.lock().scopes.extra.version, '2.0.0');
 });
 
@@ -117,7 +117,7 @@ test('update: usa a versão da CLI, e uma CLI anterior volta a versão', async (
   assert.equal(back.code, 0, back.stderr);
   assert.match(back.stderr, /2\.0\.0 (->|→) 1\.0\.0/);
   assert.equal(kit.lock().scopes.docs.ref, 'v1');
-  assert.equal(kit.read('docs/standards/README.md'), '# Padrões v1\n');
+  assert.equal(kit.read('.zhinan/docs/standards/README.md'), '# Padrões v1\n');
 });
 
 test('update --plan não altera nada, nem com árvore suja', async (t) => {
@@ -134,15 +134,15 @@ test('update --plan não altera nada, nem com árvore suja', async (t) => {
 
   assert.equal(result.code, 0, result.stderr);
   assert.match(result.stderr, /salvar em incoming/);
-  assert.match(result.stderr, /retirado do kit\s+remover com backup\s+docs\/standards\/codigo\.md/);
+  assert.match(result.stderr, /retirado do kit\s+remover com backup\s+\.zhinan\/docs\/standards\/codigo\.md/);
   assert.deepEqual(kit.snapshot(), before);
 });
 
 test('update: conflito sem decisão e sem terminal falha sem escrita; com política resolve', async (t) => {
   const kit = setup(t);
   await kit.install('docs');
-  kit.write({ 'docs/standards/novo.md': 'do projeto\n' });
-  kit.releaseV2({ changes: { 'docs/standards/novo.md': 'do kit\n' } });
+  kit.write({ '.zhinan/docs/standards/novo.md': 'do projeto\n' });
+  kit.releaseV2({ changes: { '.zhinan/docs/standards/novo.md': 'do kit\n' } });
   const before = kit.snapshot();
 
   const failed = await kit.update(['--yes']);
@@ -152,8 +152,8 @@ test('update: conflito sem decisão e sem terminal falha sem escrita; com polít
 
   const applied = await kit.update(['--yes', '--on-conflict=new']);
   assert.equal(applied.code, 0, applied.stderr);
-  assert.equal(kit.read('docs/standards/novo.md'), 'do projeto\n');
-  assert.equal(kit.read(incoming('docs/standards/novo.md')), 'do kit\n');
+  assert.equal(kit.read('.zhinan/docs/standards/novo.md'), 'do projeto\n');
+  assert.equal(kit.read(incoming('.zhinan/docs/standards/novo.md')), 'do kit\n');
 });
 
 test('update: sem terminal exige --yes ou --plan; recusar a confirmação não altera nada', async (t) => {
@@ -187,16 +187,16 @@ test('update: arquivo retirado e intacto vai para o backup e é removido', async
 });
 
 test('update: diretório esvaziado por retirada é apagado, nunca o destino permitido', async (t) => {
-  const kit = setup(t, { ...baseFiles(), 'docs/standards/sub/a.md': 'a\n' });
+  const kit = setup(t, { ...baseFiles(), '.zhinan/docs/standards/sub/a.md': 'a\n' });
   await kit.install('agents');
   const manifest = baseManifest();
   manifest.scopes.agents.paths = ['.claude/commands/zn-ticket.md'];
-  kit.releaseV2({ manifest, remove: ['docs/standards/sub/a.md', AGENT], changes: { [AGENT]: undefined } });
+  kit.releaseV2({ manifest, remove: ['.zhinan/docs/standards/sub/a.md', AGENT], changes: { [AGENT]: undefined } });
 
   await kit.update(['--yes']);
 
   const files = kit.snapshot();
-  assert.equal(files['docs/standards/sub/'], undefined);
+  assert.equal(files['.zhinan/docs/standards/sub/'], undefined);
   assert.equal(files['.claude/agents/'], '');
 });
 
@@ -205,7 +205,7 @@ test('update: retirado e editado, ou nunca instalado pela CLI, permanece e deixa
   kit.write({ [README]: '# Padrões v1\n' });
   await kit.install('docs');
   kit.edit(CODE);
-  kit.releaseV2({ remove: [CODE, README], changes: { [README]: undefined, 'docs/standards/x.md': 'x\n' } });
+  kit.releaseV2({ remove: [CODE, README], changes: { [README]: undefined, '.zhinan/docs/standards/x.md': 'x\n' } });
 
   const result = await kit.update(['--yes']);
 
@@ -213,14 +213,14 @@ test('update: retirado e editado, ou nunca instalado pela CLI, permanece e deixa
   assert.equal(kit.read(CODE), '# Código v1\nminha edição\n');
   assert.equal(kit.read(README), '# Padrões v1\n');
   assert.match(result.stderr, /retirado do kit e mantido no projeto.*codigo\.md/);
-  assert.deepEqual(Object.keys(kit.lock().scopes.docs.files), ['docs/standards/x.md']);
+  assert.deepEqual(Object.keys(kit.lock().scopes.docs.files), ['.zhinan/docs/standards/x.md']);
 });
 
 test('update: arquivo que muda de scope não é tratado como retirado', async (t) => {
   const kit = setup(t);
   await kit.install('agents');
   const manifest = baseManifest();
-  manifest.scopes.docs.paths = ['docs/standards', '.claude/agents/zn-dev.md'];
+  manifest.scopes.docs.paths = ['.zhinan/docs/standards', '.claude/agents/zn-dev.md'];
   manifest.scopes.agents.paths = ['.claude/commands/zn-ticket.md'];
   kit.releaseV2({ manifest, remove: [] });
 
