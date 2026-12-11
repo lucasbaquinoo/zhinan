@@ -10,7 +10,7 @@ export const STATE_DIR = '.zhinan';
 export const INCOMING_DIR = `${STATE_DIR}/incoming`;
 const BACKUP_DIR = `${STATE_DIR}/backup`;
 const IGNORE_PATH = `${STATE_DIR}/.gitignore`;
-const IGNORED = ['backup/', 'incoming/', 'tmp-*/'];
+const IGNORED = ['backup/', 'base/', 'incoming/', 'tmp-*/'];
 
 async function ignoreWrite(root) {
   const current = (await readOptional(root, IGNORE_PATH))?.toString('utf8') ?? '';

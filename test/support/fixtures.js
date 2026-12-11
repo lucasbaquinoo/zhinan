@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { run } from '../../src/cli/main.js';
@@ -46,21 +46,25 @@ export const writeFiles = (dir, files) => {
   }
 };
 
-/** Repositório git local criado pelo próprio teste (COD-024). */
+/**
+ * Kit em um diretório temporário (COD-024), com uma subpasta por versão publicada.
+ * `release` cria a próxima a partir da última.
+ */
 export function createKitRepo(t, files = baseFiles(), tag = 'v1') {
   const dir = tempDir(t, 'zhinan-kit-');
-  git(dir, 'init', '--quiet', '--initial-branch=main');
-  const release = (changes, name, { annotated = false, links = {}, remove = [] } = {}) => {
-    writeFiles(dir, changes);
-    for (const path of remove) rmSync(join(dir, path));
-    for (const [path, target] of Object.entries(links)) symlinkSync(target, join(dir, path));
-    git(dir, 'add', '-A');
-    git(dir, 'commit', '--quiet', '--allow-empty', '-m', name);
-    git(dir, 'tag', ...(annotated ? ['-a', '-m', name] : []), name);
-    return git(dir, 'rev-parse', 'HEAD');
+  let latest = null;
+  const release = (changes, name, { links = {}, remove = [] } = {}) => {
+    const root = join(dir, name);
+    if (latest !== null) cpSync(latest, root, { recursive: true, verbatimSymlinks: true });
+    // Remove antes de gravar: numa troca só de maiúsculas os dois nomes podem ser o mesmo arquivo.
+    for (const path of remove) rmSync(join(root, path));
+    writeFiles(root, changes);
+    for (const [path, target] of Object.entries(links)) symlinkSync(target, join(root, path));
+    latest = root;
+    return root;
   };
-  const commit = release(files, tag);
-  return { dir, commit, release, git: (...args) => git(dir, ...args) };
+  release(files, tag);
+  return { dir, release, root: (name = tag) => join(dir, name) };
 }
 
 /** Conteúdo de todos os arquivos de um diretório, ignorando `.git`. */
@@ -81,8 +85,8 @@ export const initGit = (dir) => {
   return (...args) => git(dir, ...args);
 };
 
-/** Origem local injetada no lugar do repositório oficial. */
-export const originAt = (source, ref = 'v1') => ({ origin: () => ({ source, ref }) });
+/** Kit local injetado no lugar do que vem no pacote. */
+export const originAt = (dir, version = 'v1') => ({ kitRoot: join(dir, version) });
 
 /** Executa a CLI no próprio processo, com respostas simuladas para as perguntas. */
 export async function zhinan(cwd, argv, { answers, ...io } = {}) {

@@ -40,7 +40,7 @@ function parseUserConfig(name, raw) {
   return { from: raw.from, to: raw.to };
 }
 
-function parseScope(name, raw, { legacy }) {
+function parseScope(name, raw) {
   if (!isValidScopeName(name)) fail(`nome de scope inválido ou reservado: ${name}`);
   if (!isObject(raw)) fail(`o scope ${name} deve ser um objeto`);
   const extra = Object.keys(raw).filter((field) => !SCOPE_FIELDS.has(field));
@@ -70,7 +70,7 @@ function parseScope(name, raw, { legacy }) {
     entries = paths.map(toEntry);
     for (const { from, to } of entries) {
       assertSafeRelativePath(from);
-      assertAllowedDeclaration(to, { legacy });
+      assertAllowedDeclaration(to);
     }
     if (claude !== undefined) assertSafeRelativePath(claude);
     if (userConfig !== undefined) config = parseUserConfig(name, userConfig);
@@ -93,8 +93,7 @@ function parseScope(name, raw, { legacy }) {
   };
 }
 
-/** `legacy` aceita destinos de versões anteriores: só para ler o kit de um commit já instalado. */
-export function parseManifest(content, { legacy = false } = {}) {
+export function parseManifest(content) {
   let raw;
   try {
     raw = JSON.parse(content);
@@ -108,7 +107,7 @@ export function parseManifest(content, { legacy = false } = {}) {
   const extra = Object.keys(raw).filter((field) => !['schema', 'version', 'scopes'].includes(field));
   if (extra.length > 0) fail(`campo desconhecido: ${extra.join(', ')}`);
 
-  const scopes = new Map(Object.entries(raw.scopes).map(([name, scope]) => [name, parseScope(name, scope, { legacy })]));
+  const scopes = new Map(Object.entries(raw.scopes).map(([name, scope]) => [name, parseScope(name, scope)]));
   for (const scope of scopes.values()) {
     const missing = scope.requires.filter((name) => !scopes.has(name));
     if (missing.length > 0) fail(`${scope.name} requer scope inexistente: ${missing.join(', ')}`);

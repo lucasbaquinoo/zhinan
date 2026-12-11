@@ -7,9 +7,6 @@ export const ALLOWED_ROOTS = ['.zhinan/docs', '.claude/agents', '.claude/command
 // Único arquivo do usuário que um scope pode criar dentro de `.zhinan/` (SEC-010).
 export const USER_CONFIG_PATH = '.zhinan/jira.json';
 
-// Destino de versões anteriores do kit: só vale para ler um lock antigo e retirar o que ele registra.
-const LEGACY_ROOTS = ['docs'];
-
 const FORBIDDEN_SEGMENTS = new Set(['.git', '.zhinan']);
 const FORBIDDEN_FILES = new Set(['claude.md', 'claude.local.md']);
 
@@ -38,23 +35,18 @@ function assertNotSensitive(path) {
 
 const inside = (path, roots) => roots.some((root) => path === root || path.startsWith(`${root}/`));
 
-/**
- * Valida um destino de `paths`: um dos permitidos ou algo dentro deles. `legacy` aceita
- * também os destinos de versões anteriores, para ler um kit ou lock antigo.
- */
-export function assertAllowedDeclaration(path, { legacy = false } = {}) {
+/** Valida um destino de `paths`: um dos permitidos ou algo dentro deles. */
+export function assertAllowedDeclaration(path) {
   assertSafeRelativePath(path);
   assertNotSensitive(path);
-  if (!inside(path, legacy ? [...ALLOWED_ROOTS, ...LEGACY_ROOTS] : ALLOWED_ROOTS)) {
-    throw new PathError(`destino não permitido: ${path}`);
-  }
+  if (!inside(path, ALLOWED_ROOTS)) throw new PathError(`destino não permitido: ${path}`);
   return path;
 }
 
 /** Valida um arquivo a instalar: precisa estar estritamente dentro de um destino. */
-export function assertAllowedFile(path, options) {
-  assertAllowedDeclaration(path, options);
-  if (ALLOWED_ROOTS.includes(path) || LEGACY_ROOTS.includes(path)) throw new PathError(`destino não permitido: ${path}`);
+export function assertAllowedFile(path) {
+  assertAllowedDeclaration(path);
+  if (ALLOWED_ROOTS.includes(path)) throw new PathError(`destino não permitido: ${path}`);
   return path;
 }
 

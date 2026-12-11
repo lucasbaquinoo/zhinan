@@ -6,8 +6,9 @@ import { setup } from './support/ciclo.js';
 
 const README = '.zhinan/docs/standards/README.md';
 const diff = (kit, ...args) => kit.run(['diff', ...args]);
+const copyOf = (hash) => `.zhinan/base/${hash.slice('sha256-'.length)}`;
 
-test('diff: sem diferenças informa e termina com zero, sem precisar da fonte', async (t) => {
+test('diff: sem diferenças informa e termina com zero, sem precisar do kit', async (t) => {
   const kit = setup(t);
   await kit.install('agents', 'claude-md');
   rmSync(kit.repo.dir, { recursive: true });
@@ -17,7 +18,7 @@ test('diff: sem diferenças informa e termina com zero, sem precisar da fonte', 
   assert.equal(result.stdout, '');
 });
 
-test('diff: com versão pendente compara o arquivo com a de incoming, sem a fonte', async (t) => {
+test('diff: com versão pendente compara o arquivo com a de incoming, sem o kit', async (t) => {
   const kit = setup(t);
   await kit.install('docs');
   kit.edit(README);
@@ -35,13 +36,13 @@ test('diff: com versão pendente compara o arquivo com a de incoming, sem a font
   assert.deepEqual(kit.snapshot(), before);
 });
 
-test('diff: sem pendência compara com a versão instalada, mesmo com tag nova disponível', async (t) => {
+test('diff: sem pendência compara com a versão instalada, mesmo com uma CLI mais nova', async (t) => {
   const kit = setup(t);
   await kit.install('docs');
   kit.releaseV2();
   kit.edit(README);
 
-  const result = await diff(kit);
+  const result = await kit.run(['diff'], kit.at('v2'));
 
   assert.equal(result.code, 0, result.stderr);
   assert.match(result.stdout, /versão instalada 1\.0\.0/);
@@ -58,7 +59,7 @@ test('diff: arquivo apagado do projeto aparece como ausente', async (t) => {
   assert.match(result.stdout, /^\+# Padrões v1$/m);
 });
 
-test('diff: o bloco do CLAUDE.md é comparado sem a fonte', async (t) => {
+test('diff: o bloco do CLAUDE.md é comparado sem o kit', async (t) => {
   const kit = setup(t);
   kit.write({ 'CLAUDE.md': '# meu\n' });
   await kit.install('docs', 'claude-md');
@@ -74,33 +75,46 @@ test('diff: o bloco do CLAUDE.md é comparado sem a fonte', async (t) => {
   assert.doesNotMatch(offline.stdout, /# meu/);
 });
 
-test('diff: fonte indisponível quando necessária é erro', async (t) => {
+test('diff: usa a cópia do original, sem o kit', async (t) => {
   const kit = setup(t);
   await kit.install('docs');
   kit.edit(README);
   rmSync(kit.repo.dir, { recursive: true });
   const result = await diff(kit);
-  assert.equal(result.code, 1);
-  assert.match(result.stderr, /não foi possível obter/);
-  assert.equal(result.stdout, '');
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(result.stdout, /^-minha edição$/m);
 });
 
-test('diff: fonte adulterada no lock é recusada sem executá-la', async (t) => {
-  const kit = setup(t);
-  await kit.install('docs');
-  kit.edit(README);
-  for (const source of ['ext::sh -c "touch invadido"', '--upload-pack=touch', 'http://example.invalid/k.git']) {
-    const lock = kit.lock();
-    lock.scopes.docs.source = source;
-    kit.write({ '.zhinan/lock.json': JSON.stringify(lock) });
+for (const [label, damage] of [
+  ['ausente', (path) => rmSync(path)],
+  ['alterada', (path) => writeFileSync(path, 'adulterada\n')],
+]) {
+  test(`diff: cópia ${label} é erro que informa o arquivo e a versão`, async (t) => {
+    const kit = setup(t);
+    await kit.install('docs');
+    damage(join(kit.project, copyOf(kit.lock().scopes.docs.files[README].hash)));
+    kit.edit(README);
     const before = kit.snapshot();
 
     const result = await diff(kit);
 
-    assert.equal(result.code, 1, source);
-    assert.match(result.stderr, /fonte não permitida/);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /cópia original de \.zhinan\/docs\/standards\/README\.md/);
+    assert.match(result.stderr, /npx zhinan@1\.0\.0 install docs/);
+    assert.equal(result.stdout, '');
     assert.deepEqual(kit.snapshot(), before);
-  }
+  });
+}
+
+test('diff: o comando sugerido recria a cópia', async (t) => {
+  const kit = setup(t);
+  await kit.install('docs');
+  const copy = copyOf(kit.lock().scopes.docs.files[README].hash);
+  writeFileSync(join(kit.project, copy), 'adulterada\n');
+
+  await kit.install('docs');
+
+  assert.equal(kit.read(copy), '# Padrões v1\n');
 });
 
 test('diff: sequências de controle do projeto e do kit são removidas', async (t) => {

@@ -120,11 +120,7 @@ export function createRichPresenter(options) {
     },
 
     showPlan(kit, items) {
-      lines([
-        title('plano'),
-        ` kit ${kit.version} ${glyphs.dot} commit ${kit.commit}`,
-        ` fonte ${sanitizeText(kit.source)}`,
-      ]);
+      lines([title('plano'), ` kit ${kit.version}`]);
       const dependencies = kit.resolved.filter((name) => !kit.requested.includes(name));
       if (dependencies.length > 0) log(` adicionados por dependência: ${dependencies.join(', ')}`);
       for (const [name, previous] of Object.entries(kit.previous ?? {})) {

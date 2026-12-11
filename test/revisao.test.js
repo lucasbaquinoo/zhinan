@@ -1,9 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { gitEnvironment } from '../src/infra/git.js';
-import { originAt, tempDir, writeFiles, zhinan } from './support/fixtures.js';
+import { tempDir, writeFiles } from './support/fixtures.js';
 import { baseFiles, baseManifest, setup } from './support/ciclo.js';
 
 const README = '.zhinan/docs/standards/README.md';
@@ -13,10 +12,7 @@ const names = (kit) => readdirSync(join(kit.project, '.zhinan/docs/standards')).
 
 function renamed(t, content = 'foo v1\n') {
   const kit = setup(t, { ...baseFiles(), [OLD]: 'foo v1\n' });
-  const release = () => {
-    kit.repo.git('mv', '-f', OLD, NEW);
-    kit.releaseV2({ changes: { [NEW]: content }, remove: [] });
-  };
+  const release = () => kit.releaseV2({ changes: { [NEW]: content }, remove: [OLD] });
   return { kit, release };
 }
 
@@ -112,8 +108,8 @@ test('compartilhado: install de um não faz o outro parecer editado', async (t) 
 test('compartilhado: retirado de um scope atualizado permanece para o outro', async (t) => {
   const kit = setup(t, shared({ a: scope('.zhinan/docs/x.md'), b: scope('.zhinan/docs/x.md') }));
   await kit.install('a', 'b');
-  kit.repo.release(shared({ a: scope('.zhinan/docs/y.md'), b: scope('.zhinan/docs/y.md') }, { '.zhinan/docs/y.md': 'y\n' }), 'v2', { remove: ['.zhinan/docs/x.md'] });
-  rmSync(join(kit.repo.dir, '.zhinan/docs/x.md'), { force: true });
+  kit.repo.release(shared({ a: scope('.zhinan/docs/y.md'), b: scope('.zhinan/docs/y.md') }, { '.zhinan/docs/y.md': 'y\n' }), 'v2', {});
+  rmSync(join(kit.repo.root('v2'), '.zhinan/docs/x.md'));
 
   const result = await kit.update(['a', '--yes']);
 
@@ -184,38 +180,6 @@ for (const fragment of ['a\n<!-- zhinan:end -->\nb', 'a\u001B[2Jb']) {
     assert.deepEqual(kit.snapshot(), before);
   });
 }
-
-/** Executa `list` por SSH com um programa falso que só registra os argumentos. */
-async function sshCall(t, configure) {
-  const dir = tempDir(t);
-  const log = join(dir, 'args.txt');
-  writeFiles(dir, { 'fake-ssh': `#!/bin/sh\necho "$@" > '${log}'\nexit 1\n`, 'gitconfig': '' });
-  chmodSync(join(dir, 'fake-ssh'), 0o755);
-  const env = { PATH: process.env.PATH, HOME: dir, GIT_CONFIG_GLOBAL: join(dir, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1' };
-  configure({ env, dir, program: join(dir, 'fake-ssh') });
-  const result = await zhinan(dir, ['list'], { ...originAt('ssh://git@example.invalid/kit.git'), gitOptions: { env } });
-  assert.equal(result.code, 1);
-  return readFileSync(log, 'utf8');
-}
-
-test('ssh: core.sshCommand é usado, em modo não interativo', { skip: process.platform === 'win32' }, async (t) => {
-  const args = await sshCall(t, ({ dir, program }) => writeFiles(dir, { gitconfig: `[core]\n\tsshCommand = ${program} -i chave\n` }));
-  assert.match(args, /-i chave/);
-  assert.match(args, /BatchMode=yes/);
-});
-
-test('ssh: GIT_SSH é usado sem opções extras', { skip: process.platform === 'win32' }, async (t) => {
-  const args = await sshCall(t, ({ env, program }) => {
-    env.GIT_SSH = program;
-  });
-  assert.doesNotMatch(args, /BatchMode/);
-});
-
-test('ssh: precedência do ambiente', () => {
-  assert.equal(gitEnvironment({ GIT_SSH_COMMAND: 'a' }, { sshCommand: 'b' }).GIT_SSH_COMMAND, 'a -oBatchMode=yes');
-  assert.equal(gitEnvironment({ GIT_SSH: 'c' }, { sshCommand: 'b' }).GIT_SSH_COMMAND, 'b -oBatchMode=yes');
-  assert.equal(gitEnvironment({}).GIT_SSH_COMMAND, 'ssh -oBatchMode=yes');
-});
 
 test('retirado já apagado pelo usuário não é listado como mantido', async (t) => {
   const kit = setup(t);
@@ -354,35 +318,6 @@ test('remover um scope não afeta a pendência nem o gerenciamento do compartilh
   assert.equal(result.code, 0, result.stderr);
   assert.equal(kit.read('.zhinan/incoming/.zhinan/docs/x.md'), 'x v2\n');
   assert.doesNotMatch(result.stderr, /sem gerenciamento/);
-});
-
-test('ssh: PuTTY e variantes não OpenSSH não recebem opções', () => {
-  assert.equal(gitEnvironment({}, { sshCommand: 'plink.exe -i k.ppk' }).GIT_SSH_COMMAND, undefined);
-  assert.equal(gitEnvironment({}, { sshCommand: '"C:/PuTTY/plink.exe" -i k.ppk' }).GIT_SSH_COMMAND, undefined);
-  assert.equal(gitEnvironment({}, { sshCommand: 'wrapper', sshVariant: 'putty' }).GIT_SSH_COMMAND, undefined);
-  assert.equal(gitEnvironment({ GIT_SSH_VARIANT: 'ssh' }, { sshCommand: 'plink' }).GIT_SSH_COMMAND, 'plink -oBatchMode=yes');
-});
-
-test('ssh: PuTTY em caminho com espaços não recebe opções', () => {
-  for (const sshCommand of ['"C:/Program Files/PuTTY/plink.exe" -i k.ppk', "'/opt/my tools/plink'", 'C:/Program\\ Files/PuTTY/plink.exe -i k']) {
-    assert.equal(gitEnvironment({}, { sshCommand }).GIT_SSH_COMMAND, undefined, sshCommand);
-  }
-  assert.match(gitEnvironment({}, { sshCommand: 'ssh -i /home/plink/key' }).GIT_SSH_COMMAND, /BatchMode/);
-});
-
-test('renomeação vinda de outra fonte no update', async (t) => {
-  const { kit, release } = renamed(t, 'foo v2\n');
-  await kit.install('docs');
-  release();
-  const mirror = tempDir(t);
-  kit.repo.git('clone', '--quiet', '--bare', kit.repo.dir, mirror);
-
-  const result = await kit.run(['update', '--yes'], originAt(mirror, 'v2'));
-
-  assert.equal(result.code, 0, result.stderr);
-  assert.deepEqual(names(kit), ['foo.md']);
-  assert.equal(kit.read(NEW), 'foo v2\n');
-  assert.equal(kit.lock().scopes.docs.files[OLD], undefined);
 });
 
 test('scope não atualizado mantém o registro do compartilhado que só o outro declara agora', async (t) => {

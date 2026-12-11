@@ -424,7 +424,7 @@ test('stdout redirecionado fica sem escapes mesmo com stderr em terminal', async
 
 test('binário redirecionado não emite sequências de escape', (t) => {
   const kit = setup(t, baseFiles());
-  const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { cwd: kit.project, encoding: 'utf8', input: '', env: { ...process.env, LANG: 'pt_BR.UTF-8', FORCE_COLOR: '1', ZHINAN_TEST_SOURCE: kit.repo.dir } });
+  const run = (...args) => spawnSync(process.execPath, [BIN, ...args], { cwd: kit.project, encoding: 'utf8', input: '', env: { ...process.env, LANG: 'pt_BR.UTF-8', FORCE_COLOR: '1', ZHINAN_TEST_KIT: kit.repo.root() } });
   for (const result of [run(), run('install', 'docs', '--yes'), run('status'), run('doctor'), run('remove', 'docs', '--yes')]) {
     assert.equal(result.status, 0, result.stderr);
     assert.doesNotMatch(result.stdout + result.stderr, /\u001B|╭/);

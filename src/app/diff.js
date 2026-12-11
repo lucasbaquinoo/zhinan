@@ -1,13 +1,14 @@
 import { CLAUDE_FILE, composeScopes, readBlock } from '../domain/claude-block.js';
 import { installedTargets } from '../domain/dependencies.js';
+import { DestinationError } from '../domain/errors.js';
 import { hashOf } from '../domain/hash.js';
 import { CLAUDE_SCOPE } from '../domain/manifest.js';
-import { baselineOf } from '../domain/records.js';
+import { versionOf } from '../domain/records.js';
 import { sanitizeText } from '../domain/text.js';
+import { readBase } from '../infra/base.js';
 import { diffContents } from '../infra/diff.js';
 import { readOptional } from '../infra/destination.js';
 import { readIncoming } from './incoming.js';
-import { loadKit } from './kit.js';
 import { requireLock } from './update.js';
 
 const asText = (content) => (content === '' ? Buffer.alloc(0) : Buffer.from(`${content}\n`));
@@ -35,20 +36,19 @@ async function compare({ scope, path, local, other, against, note }, gitOptions)
   return { scope, path, against, notes, text };
 }
 
-/** Compara com a pendência em incoming ou, na falta dela, com a versão instalada. */
+async function installedCopy(root, scope, path, record, version) {
+  const content = await readBase(root, record.hash);
+  if (content !== null) return content;
+  throw new DestinationError(
+    `a cópia original de ${path} está ausente ou foi alterada (versão instalada ${sanitizeText(version)}); ` +
+      `para recriá-la, execute \`npx zhinan@${sanitizeText(version)} install ${scope}\``,
+  );
+}
+
+/** Compara com a pendência em incoming ou, na falta dela, com o original instalado. */
 async function diffInstalled(options, lock, selected) {
   const { root, gitOptions } = options;
   const entries = [];
-  const fetched = new Map();
-  const installedVersion = async ({ commit, source }, path) => {
-    const key = JSON.stringify([source, commit]);
-    if (!fetched.has(key)) {
-      // A versão instalada pode ser anterior à mudança dos docs para `.zhinan/docs`.
-      const kit = await loadKit({ source, ref: commit, cwd: root, gitOptions }, { requested: [], withCatalog: true, legacy: true });
-      fetched.set(key, kit.catalog);
-    }
-    return fetched.get(key).get(path) ?? null;
-  };
 
   for (const scope of selected) {
     for (const [path, record] of Object.entries(lock.scopes[scope].files)) {
@@ -59,12 +59,12 @@ async function diffInstalled(options, lock, selected) {
         continue;
       }
       if (local !== null && hashOf(local) === record.hash) continue;
-      // O bloco instalado é recomposto a partir do lock, sem acessar a fonte.
+      const version = versionOf(lock.scopes[scope], record);
+      // O bloco instalado é recomposto a partir do lock.
       const other =
         scope === CLAUDE_SCOPE
           ? Buffer.from(composeScopes(new Map(Object.entries(lock.scopes)), lock.available))
-          : await installedVersion(baselineOf(lock.scopes[scope], record), path);
-      const version = record.commit ? `(commit ${record.commit.slice(0, 7)})` : lock.scopes[scope].version;
+          : await installedCopy(root, scope, path, record, version);
       entries.push(await compare({ scope, path, local, other, against: `versão instalada ${version}` }, gitOptions));
     }
   }

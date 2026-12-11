@@ -66,12 +66,6 @@ test('userConfig válido é lido e o destino é fixo', () => {
   assert.equal(manifest.scopes.get('docs').userConfig, null);
 });
 
-test('destinos de versões anteriores no manifesto só valem com legacy', () => {
-  const content = withScope('docs', { paths: ['docs/standards'] });
-  assert.throws(() => parseManifest(content), ManifestError);
-  assert.deepEqual(parseManifest(content, { legacy: true }).scopes.get('docs').paths, ['docs/standards']);
-});
-
 for (const [label, patch] of [
   ['entrada sem to', { paths: [{ from: 'docs/standards' }] }],
   ['entrada com campo extra', { paths: [{ from: 'docs/standards', to: '.zhinan/docs/standards', modo: '0777' }] }],
@@ -121,7 +115,6 @@ for (const path of [
   '.zhinan/docs',
   '.zhinan/docs\\x.md',
   '.zhinan/docs/\u001b[31m.md',
-  // `docs/` era o destino de versões anteriores do kit.
   'docs/standards/README.md',
   'docs/x.md',
   'docs',
@@ -139,13 +132,6 @@ test('destinos permitidos são aceitos', () => {
     '.claude/scripts/zn-jira.mjs',
   ]) {
     assert.equal(assertAllowedFile(path), path);
-  }
-});
-
-test('destinos de versões anteriores só valem com legacy, e continuam sujeitos às proibições', () => {
-  assert.equal(assertAllowedFile('docs/standards/README.md', { legacy: true }), 'docs/standards/README.md');
-  for (const path of ['docs', 'docs/CLAUDE.md', 'docs/.git/config', 'docs/../src/app.js', '.zhinan/lock.json', 'src/app.js']) {
-    assert.throws(() => assertAllowedFile(path, { legacy: true }), PathError, path);
   }
 });
 
@@ -269,7 +255,7 @@ const lockWith = (path, scope = 'docs') => ({
   ...emptyLock(),
   scopes: {
     [scope]: {
-      source: 's', ref: 'v1', commit: 'a'.repeat(40), version: '1.0.0', requires: [], fragment: null,
+      version: '1.0.0', requires: [], fragment: null,
       files: { [path]: installed(kit) },
     },
   },
@@ -281,21 +267,18 @@ test('lock: gravação e leitura', () => {
   assert.ok(parseLock(serializeLock(lockWith('CLAUDE.md', 'claude-md'))));
 });
 
-test('lock de versão anterior, com docs em docs/, é aceito para retirada', () => {
-  const lock = lockWith('docs/standards/README.md');
-  assert.deepEqual(parseLock(serializeLock(lock)), lock);
-});
-
 for (const [label, content] of [
   ['corrompido', '{"schema":'],
   ['schema desconhecido', '{"schema":9}'],
+  ['formato anterior', '{"schema":1,"available":[],"scopes":{}}'],
+  ['versão do registro malformada', serializeLock(lockWith('.zhinan/docs/a.md')).replace('"origin"', '"version": 1, "origin"')],
   ['travessia', serializeLock(lockWith('docs/../../x'))],
   ['destino sensível', serializeLock(lockWith('.git/config'))],
   ['CLAUDE.md fora do claude-md', serializeLock(lockWith('CLAUDE.md'))],
   ['hash malformado', serializeLock(lockWith('.zhinan/docs/a.md')).replace(kit, 'x')],
   ['estado da CLI', serializeLock(lockWith('.zhinan/backup/a.md'))],
   ['configuração do usuário', serializeLock(lockWith('.zhinan/jira.json'))],
-  ['legado com proibido', serializeLock(lockWith('docs/CLAUDE.md'))],
+  ['docs no local antigo', serializeLock(lockWith('docs/standards/README.md'))],
 ]) {
   test(`lock rejeitado: ${label}`, () => {
     assert.throws(() => parseLock(content), LockError);
