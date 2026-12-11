@@ -9,8 +9,9 @@ import { STATES, classifyRemoval, findRetired, recorded } from '../domain/plan.j
 import { declaringScopes, movedRecords, recordFiles, replaceSuperseded, scopesRecording, supersededScopes } from '../domain/records.js';
 import { canRename, readLock, readOptional } from '../infra/destination.js';
 import { applyWithProgress } from './apply.js';
+import { baseWrites } from './base.js';
 import { staleIncoming } from './incoming.js';
-import { checkWorkingTree, planBlock, planFiles, resolveConflicts, scopeEntry, toWrites, warnRenames, warnSourceChange } from './install.js';
+import { checkWorkingTree, planBlock, planFiles, resolveConflicts, scopeEntry, toWrites, warnRenames } from './install.js';
 import { loadKit } from './kit.js';
 import { warnMoved } from './moved.js';
 import { planGitignore, warnTracked } from './gitignore.js';
@@ -103,22 +104,19 @@ function updatedLock(lock, kit, items, { retired, unshared, moved, affected, sup
 }
 
 export async function update(options) {
-  const { root, scopes, source, ref, flag, planOnly, yes, ui, gitOptions, now, beforeWrite } = options;
+  const { root, kitRoot, scopes, flag, planOnly, yes, ui, gitOptions, now, beforeWrite } = options;
   const lock = await requireLock(root);
   const targets = installedTargets(lock, scopes);
 
   let dropped = [];
-  const kit = await loadKit(
-    { source, ref, cwd: root, gitOptions },
-    {
-      withFiles: true,
-      withCatalog: true,
-      requested: (manifest) => {
-        dropped = targets.filter((name) => !manifest.scopes.has(name));
-        return targets.filter((name) => manifest.scopes.has(name));
-      },
+  const kit = await loadKit(kitRoot, {
+    withFiles: true,
+    withCatalog: true,
+    requested: (manifest) => {
+      dropped = targets.filter((name) => !manifest.scopes.has(name));
+      return targets.filter((name) => manifest.scopes.has(name));
     },
-  );
+  });
   const affected = [...new Set([...kit.resolved, ...dropped])];
   kit.previous = Object.fromEntries(affected.map((name) => [name, lock.scopes[name]?.version ?? null]));
   kit.dropped = dropped;
@@ -134,7 +132,6 @@ export async function update(options) {
 
   await checkWorkingTree(root, { ...options, warn: ui.warn });
   await warnTracked(root, { gitOptions, warn: ui.warn });
-  warnSourceChange(lock, kit, ui.warn);
   warnPermissions(configs, ui.warn);
   warnRenames(planned, ui.warn);
   const handled = new Set(planned.flatMap((item) => [item.path, item.renamedFrom]));
@@ -147,7 +144,8 @@ export async function update(options) {
   const items = [...resolved, ...retired];
   if (!confirmed && !(await ui.confirm(items))) throw new CancelledError('cancelado: nada foi alterado');
 
-  const writes = [...toWrites(items), ...(await staleIncoming(root, recorded(resolved), retired.map((item) => item.path)))];
+  const pending = await staleIncoming(root, recorded(resolved), retired.map((item) => item.path));
+  const writes = [...toWrites(items), ...baseWrites(recorded(resolved)), ...pending];
   const lockContent = Buffer.from(serializeLock(updatedLock(lock, kit, recorded(resolved), { retired, unshared, moved, affected, superseded })));
   const { backupDir } = await applyWithProgress(root, { writes, lock: lockContent }, { ui, items, now, beforeWrite });
   return { verb: 'atualizado', status: 'applied', kit, items, backupDir, snippet: null, notes: configNotes(items) };

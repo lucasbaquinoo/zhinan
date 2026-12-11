@@ -1,6 +1,6 @@
 # ADR-002: Origem e versão do kit fixas na CLI
 
-- **Status:** aceita (aprovada pelo responsável em 2026-12-07, incluindo o desvio de SEC-031)
+- **Status:** substituída pelo [ADR-003](ADR-003-kit-incluido-no-pacote.md). Havia sido aceita em 2026-12-07, incluindo o desvio de SEC-031
 - **Data:** 2026-12-05
 - **Decisores:** a definir
 - **Ticket:** sem ticket; change `remover-source-e-ref`

@@ -13,7 +13,7 @@ const backups = (files) => Object.keys(files).filter((path) => path.startsWith('
 test('update: arquivos intactos são atualizados e o lock registra a nova versão', async (t) => {
   const kit = setup(t);
   await kit.install('agents');
-  const commit = kit.releaseV2();
+  kit.releaseV2();
 
   const result = await kit.update(['--yes']);
 
@@ -21,9 +21,8 @@ test('update: arquivos intactos são atualizados e o lock registra a nova versã
   assert.equal(kit.read(README), '# Padrões v2\n');
   assert.match(kit.read(AGENT), /v2/);
   assert.match(result.stderr, /docs: 1\.0\.0 -> 2\.0\.0/);
-  assert.ok(result.stderr.includes(kit.repo.dir), 'o plano exibe a fonte');
   for (const name of ['docs', 'agents']) {
-    assert.deepEqual([kit.lock().scopes[name].version, kit.lock().scopes[name].commit], ['2.0.0', commit]);
+    assert.equal(kit.lock().scopes[name].version, '2.0.0');
   }
   assert.ok(backups(kit.snapshot()).some((path) => path.endsWith(README)));
 });
@@ -108,15 +107,15 @@ test('update: scope não instalado e projeto sem instalação sugerem install', 
 test('update: usa a versão da CLI, e uma CLI anterior volta a versão', async (t) => {
   const kit = setup(t);
   await kit.install('docs');
-  const commit = kit.releaseV2();
+  kit.releaseV2();
 
   assert.equal((await kit.update(['--yes'])).code, 0);
-  assert.deepEqual([kit.lock().scopes.docs.ref, kit.lock().scopes.docs.commit], ['v2', commit]);
+  assert.equal(kit.lock().scopes.docs.version, '2.0.0');
 
   const back = await kit.update(['--yes'], undefined, 'v1');
   assert.equal(back.code, 0, back.stderr);
   assert.match(back.stderr, /2\.0\.0 (->|→) 1\.0\.0/);
-  assert.equal(kit.lock().scopes.docs.ref, 'v1');
+  assert.equal(kit.lock().scopes.docs.version, '1.0.0');
   assert.equal(kit.read('.zhinan/docs/standards/README.md'), '# Padrões v1\n');
 });
 
@@ -270,22 +269,6 @@ test('update --json descreve versões, arquivos e backup', async (t) => {
   assert.deepEqual(output.scopes, [{ name: 'docs', dependency: false, previous: '1.0.0' }]);
   assert.ok(output.files.some((file) => file.path === CODE && file.state === 'retirado do kit'));
   assert.match(output.backup, /^\.zhinan\/backup\//);
-});
-
-test('update: a fonte do lock não determina de onde vem a atualização', async (t) => {
-  const kit = setup(t);
-  await kit.install('agents');
-  kit.releaseV2();
-  const lock = kit.lock();
-  lock.scopes.docs.source = 'ext::sh -c "touch invadido"';
-  lock.scopes.agents.source = '/outra/fonte';
-  kit.write({ '.zhinan/lock.json': JSON.stringify(lock) });
-
-  const result = await kit.update(['--yes']);
-
-  assert.equal(result.code, 0, result.stderr);
-  assert.deepEqual([kit.lock().scopes.docs.source, kit.lock().scopes.agents.source], [kit.repo.dir, kit.repo.dir]);
-  assert.equal(kit.read('invadido'), undefined);
 });
 
 test('update: árvore suja exige --allow-dirty', async (t) => {

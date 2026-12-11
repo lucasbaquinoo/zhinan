@@ -27,12 +27,12 @@ export const USAGE = `uso: zhinan <comando>
 
   --plain  em qualquer comando: texto simples, sem cor, desenho ou animação
 
-O kit vem do repositório oficial, na versão desta CLI. Para outra versão: npx zhinan@X.Y.Z <comando>`;
+O kit vem incluído na CLI. Para outra versão: npx zhinan@X.Y.Z <comando>`;
 
 const REMOVED_OPTION = /^--(?:source|ref)(?:=|$)/;
 // A mensagem não repete o valor informado, que pode conter credenciais (SEC-025).
 const REMOVED_MESSAGE =
-  '--source e --ref foram removidas: o kit vem do repositório oficial, na versão da CLI. Para outra versão, use `npx zhinan@X.Y.Z <comando>`';
+  '--source e --ref foram removidas: o kit vem incluído na CLI. Para outra versão, use `npx zhinan@X.Y.Z <comando>`';
 
 const INSTALL_OPTIONS = {
   plan: { type: 'boolean' },
@@ -73,6 +73,7 @@ function changeOptions(values, positionals, io) {
   const interactive = interactiveFor(values, io);
   return {
     root: io.cwd,
+    kitRoot: io.kitRoot,
     scopes: positionals,
     flag,
     planOnly: Boolean(values.plan),
@@ -89,16 +90,13 @@ function changeOptions(values, positionals, io) {
 const COMMANDS = {
   async list(args, io) {
     parse(args, {}, { positionals: false });
-    const kit = await loadKit({ ...io.origin(), cwd: io.cwd, gitOptions: io.gitOptions });
+    const kit = await loadKit(io.kitRoot);
     createUi(io).showList(kit);
   },
 
   async claude(args, io) {
     const { positionals } = parse(args, {});
-    const kit = await loadKit(
-      { ...io.origin(), cwd: io.cwd, gitOptions: io.gitOptions },
-      { requested: positionals.length > 0 ? positionals : null },
-    );
+    const kit = await loadKit(io.kitRoot, { requested: positionals.length > 0 ? positionals : null });
     const snippet = composeFragments(kit.resolved.map((name) => kit.fragments.get(name)));
     const presenter = createUi(io);
     if (snippet) presenter.out(snippet);
@@ -112,13 +110,13 @@ const COMMANDS = {
     }
     const options = changeOptions(values, positionals, io);
     options.ui.banner();
-    options.ui.showResult(await install({ ...io.origin(), ...options }));
+    options.ui.showResult(await install(options));
   },
 
   async update(args, io) {
     const { values, positionals } = parse(args, INSTALL_OPTIONS);
     const options = changeOptions(values, positionals, io);
-    options.ui.showResult(await update({ ...io.origin(), ...options }));
+    options.ui.showResult(await update(options));
   },
 
   async diff(args, io) {

@@ -54,7 +54,7 @@ test('aplica com backup, incoming, .gitignore e lock, preservando permissões', 
   const files = snapshot(dir);
   assert.equal(files['docs/a.md'], 'novo');
   assert.equal(files['.zhinan/incoming/docs/c.md'], 'kit');
-  assert.equal(files['.zhinan/.gitignore'], 'backup/\nincoming/\ntmp-*/\n');
+  assert.equal(files['.zhinan/.gitignore'], 'backup/\nbase/\nincoming/\ntmp-*/\n');
   assert.equal(files['.zhinan/lock.json'], '{}\n');
   assert.ok(!Object.keys(files).some((path) => path.startsWith('.zhinan/tmp-')));
 });

@@ -75,7 +75,7 @@ function remainingLock(lock, removed, block) {
   return { ...lock, scopes };
 }
 
-/** Funciona só com o lock, sem acessar a fonte. */
+/** Funciona só com o lock, sem ler o kit. */
 export async function remove(options) {
   const { root, scope, cascade, planOnly, yes, ui, now, beforeWrite } = options;
   const lock = await requireLock(root);

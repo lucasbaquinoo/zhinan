@@ -22,17 +22,12 @@ export function movedRecords(lock, scopes, handled, manifest) {
 export const scopesRecording = (lock, path) =>
   Object.keys(lock.scopes).filter((name) => name !== CLAUDE_SCOPE && Object.hasOwn(lock.scopes[name].files, path));
 
-/** De qual fonte e commit veio o hash de um registro. */
-export const baselineOf = (entry, record) => ({ source: record.source ?? entry.source, commit: record.commit ?? entry.commit });
+/** De qual versão do kit veio o hash de um registro. */
+export const versionOf = (entry, record) => record.version ?? entry.version;
 
 /** Registro que guarda a versão de origem quando ela difere da do scope. */
-export function recordFrom({ hash, origin }, baseline, entry) {
-  return {
-    hash,
-    origin,
-    ...(baseline.commit === entry.commit ? {} : { commit: baseline.commit }),
-    ...(baseline.source === entry.source ? {} : { source: baseline.source }),
-  };
+export function recordFrom({ hash, origin }, version, scopeVersion) {
+  return { hash, origin, ...(version === scopeVersion ? {} : { version }) };
 }
 
 /** Algum dos donos do item ainda não registrava o arquivo: há uma transferência. */
@@ -40,10 +35,10 @@ const hasNewOwner = (lock, { scopes, path, renamedFrom }) =>
   scopes.some((name) => ![path, renamedFrom].some((known) => known !== undefined && Object.hasOwn(lock.scopes[name]?.files ?? {}, known)));
 
 /** Scopes que saíram do kit e perdem arquivos para esta execução: nome -> novos donos. */
-export function supersededScopes(lock, items, { source, manifest }) {
+export function supersededScopes(lock, items, { manifest }) {
   const result = new Map();
   for (const [name, entry] of Object.entries(lock.scopes)) {
-    if (name === CLAUDE_SCOPE || manifest.scopes.has(name) || entry.source !== source) continue;
+    if (name === CLAUDE_SCOPE || manifest.scopes.has(name)) continue;
     const taken = items.filter(
       (item) =>
         item.kind === 'file' &&
@@ -95,7 +90,7 @@ export function recordFiles(scopes, items, kit, superseded = new Map()) {
       if (renamedFrom !== undefined) delete files[renamedFrom];
       const moved = !owners.includes(name) && (kit.resolved.includes(name) || superseded.has(name));
       if (moved) delete files[path];
-      else files[path] = item.kind === 'block' ? { hash, origin } : recordFrom(item, kit, entry);
+      else files[path] = item.kind === 'block' ? { hash, origin } : recordFrom(item, kit.version, entry.version);
       if (moved && !manifest.scopes.has(name) && Object.keys(files).length === 0) delete result[name];
       else result[name] = { ...entry, files };
     }

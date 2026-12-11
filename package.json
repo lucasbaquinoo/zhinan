@@ -1,6 +1,6 @@
 {
   "name": "zhinan",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Instala o engineering-kit por scopes, sem quebrar projetos existentes",
   "license": "MIT",
   "repository": {
@@ -9,7 +9,16 @@
   },
   "type": "module",
   "bin": { "zhinan": "bin/zhinan.js" },
-  "files": ["bin", "src"],
+  "files": [
+    "bin",
+    "src",
+    "kit.json",
+    "claude",
+    "docs/standards",
+    ".claude/agents",
+    ".claude/commands",
+    ".claude/scripts"
+  ],
   "engines": { "node": ">=20.12" },
   "scripts": {
     "test": "node --test test/*.test.js",

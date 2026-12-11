@@ -71,7 +71,7 @@ export function createPlainPresenter({ stdout, stderr, ask, json = false, gitOpt
     showPlan(kit, items) {
       if (json) return;
       log('plano - nada foi alterado ainda');
-      log(`kit ${kit.version} - commit ${kit.commit} - ${sanitizeText(kit.source)}`);
+      log(`kit ${kit.version}`);
       const dependencies = kit.resolved.filter((name) => !kit.requested.includes(name));
       if (dependencies.length > 0) log(`adicionados por dependência: ${dependencies.join(', ')}`);
       if (kit.previous) {
@@ -102,7 +102,6 @@ export function createPlainPresenter({ stdout, stderr, ask, json = false, gitOpt
             {
               status,
               version: kit.version,
-              commit: kit.commit,
               scopes: kit.resolved.map((name) => ({
                 name,
                 dependency: !kit.requested.includes(name),
@@ -121,7 +120,7 @@ export function createPlainPresenter({ stdout, stderr, ask, json = false, gitOpt
         return;
       }
       if (status === 'plan') return;
-      log(`\n${verb} - kit ${kit.version} - commit ${kit.commit}`);
+      log(`\n${verb} - kit ${kit.version}`);
       for (const scope of new Set([...kit.resolved, ...items.map((item) => item.scope)])) {
         const own = items.filter((item) => item.scope === scope);
         const written = own.filter((item) => writesToProject(item.action)).length;
@@ -145,7 +144,7 @@ export function createPlainPresenter({ stdout, stderr, ask, json = false, gitOpt
     },
 
     showList(kit) {
-      log(`kit ${kit.version} - commit ${kit.commit}`);
+      log(`kit ${kit.version}`);
       const rows = [...kit.manifest.scopes.values()].map((scope) => [
         scope.name,
         scope.requires.length > 0 ? `requer ${scope.requires.join(', ')}` : '-',

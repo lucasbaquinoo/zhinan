@@ -1,12 +1,12 @@
 import { run } from './main.js';
 import { createPrompter } from './prompt.js';
 
-/** Liga a CLI ao processo. `origin` diz de onde vem o kit; só o código o define. */
-export async function start(origin) {
+/** Liga a CLI ao processo. `kitRoot` é o diretório do kit; só o código o define. */
+export async function start(kitRoot) {
   const prompter = createPrompter(process.stdin, process.stderr);
   try {
     process.exitCode = await run(process.argv.slice(2), {
-      origin,
+      kitRoot,
       cwd: process.cwd(),
       stdout: process.stdout,
       stderr: process.stderr,

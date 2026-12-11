@@ -7,9 +7,7 @@ import { ORIGINS } from './plan.js';
 import { sanitizeText } from './text.js';
 
 export const LOCK_PATH = '.zhinan/lock.json';
-const LOCK_SCHEMA = 1;
-const COMMIT = /^[0-9a-f]{40}$/;
-const TEXT_FIELDS = ['source', 'ref', 'version'];
+const LOCK_SCHEMA = 2;
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isNameList = (value) => Array.isArray(value) && value.every((n) => typeof n === 'string' && isValidScopeName(n));
@@ -25,8 +23,7 @@ function validateFile(scopeName, path, record) {
     if (path !== CLAUDE_FILE) fail(`caminho não permitido: ${JSON.stringify(path)}`);
   } else {
     try {
-      // Locks de versões anteriores registram os docs em `docs/`: só servem para retirá-los.
-      assertAllowedFile(path, { legacy: true });
+      assertAllowedFile(path);
     } catch (error) {
       if (error instanceof PathError) fail(error.message);
       throw error;
@@ -35,14 +32,12 @@ function validateFile(scopeName, path, record) {
   if (!isObject(record) || !HASH_FORMAT.test(record.hash) || !Object.values(ORIGINS).includes(record.origin)) {
     fail(`registro malformado em ${scopeName}`);
   }
-  if (record.commit !== undefined && !COMMIT.test(record.commit)) fail(`commit malformado em ${scopeName}`);
-  if (record.source !== undefined && typeof record.source !== 'string') fail(`source malformado em ${scopeName}`);
+  if (record.version !== undefined && typeof record.version !== 'string') fail(`version malformada em ${scopeName}`);
 }
 
 function validateScope(name, scope) {
   if (!isValidScopeName(name) || !isObject(scope)) fail('scope malformado');
-  if (TEXT_FIELDS.some((field) => typeof scope[field] !== 'string')) fail(`campos ausentes em ${name}`);
-  if (!COMMIT.test(scope.commit)) fail(`commit malformado em ${name}`);
+  if (typeof scope.version !== 'string') fail(`version ausente em ${name}`);
   if (!isNameList(scope.requires)) fail(`requires malformado em ${name}`);
   if (scope.fragment !== null && typeof scope.fragment !== 'string') fail(`fragment malformado em ${name}`);
   // O fragmento vai para o CLAUDE.md: vale a mesma regra aplicada ao kit (SEC-010).
@@ -53,13 +48,17 @@ function validateScope(name, scope) {
   for (const [path, record] of Object.entries(scope.files)) validateFile(name, path, record);
 }
 
-/** O lock é versionado no projeto e tratado como entrada não confiável (SEC-010). */
+/** O lock fica no projeto e é tratado como entrada não confiável (SEC-010). */
 export function parseLock(content) {
   let lock;
   try {
     lock = JSON.parse(content);
   } catch {
     fail('não é um JSON válido');
+  }
+  // O formato anterior não é convertido.
+  if (isObject(lock) && lock.schema === 1) {
+    fail(`formato de uma versão anterior; apague ${LOCK_PATH} e execute \`zhinan install\``);
   }
   if (!isObject(lock) || lock.schema !== LOCK_SCHEMA) fail('schema não suportado');
   if (!isNameList(lock.available)) fail('available malformado');

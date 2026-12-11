@@ -18,13 +18,12 @@ Na raiz do projeto de destino:
 npx zhinan@latest install
 ```
 
-O pacote do npm traz somente a CLI. O conteúdo do kit é lido do
-[repositório oficial](https://github.com/lucasbaquinoo/zhinan), na tag
-`v<versão da CLI>`. A versão do kit é, portanto, a versão do pacote executado:
+O kit vem dentro do pacote do npm: a CLI não busca nada no GitHub e, depois de
+baixada, funciona sem rede. A versão do kit é a versão do pacote executado:
 
 ```sh
 npx zhinan@latest install     # a mais recente
-npx zhinan@3.0.0 install      # uma versão específica
+npx zhinan@3.1.0 install      # uma versão específica
 ```
 
 Sem `@latest` ou `@X.Y.Z`, o `npx` pode usar uma cópia local antiga. Para ter o
@@ -32,23 +31,21 @@ comando `zhinan` sempre disponível, rode `npm install -g zhinan`; a versão fic
 fixa até você atualizar com `npm install -g zhinan@latest`. Os exemplos abaixo
 usam `zhinan`.
 
-Vale a sua configuração do git, como proxy, certificados e reescrita de URLs
-(`url.<base>.insteadOf`). Em fontes SSH (reescrita ou registrada no lock), vale
-`GIT_SSH_COMMAND`, `core.sshCommand` da configuração global ou do sistema, ou
-`GIT_SSH`. Exceto com `GIT_SSH`, a conexão é feita em modo não interativo.
+> **Vindo da 3.0.0:** o formato do `lock.json` mudou e não é convertido. Apague
+> `.zhinan/lock.json` e execute `install` com os scopes que você usa. Arquivos
+> que diferirem do kit aparecem como conflito; `--on-conflict=backup` os
+> substitui, com backup. Para voltar à 3.0.0, apague o lock de novo e execute
+> `npx zhinan@3.0.0 install`.
+>
+> Se os padrões ainda estão em `docs/standards/` (antes da 3.0.0), a instalação
+> nova não os remove: apague a pasta e troque `@docs/standards/README.md` por
+> `@.zhinan/docs/standards/README.md` onde você o tiver colado.
 
-> **Vindo da 1.x:** `--source` e `--ref` foram removidas. Troque
-> `zhinan <comando> --source <repo> --ref vX.Y.Z` por `npx zhinan@X.Y.Z <comando>`
-> (a partir da 2.0.0). Fork, kit privado, clone local e commit específico não são
-> mais suportados; quem depende deles pode continuar em `zhinan@1.0.0`. Projetos
-> instalados de outra fonte passam para a oficial no próximo `install` ou
-> `update`, com aviso.
-
-## Confie na fonte
+## Confie no kit
 
 O que o kit entrega vira instrução para agentes com acesso a Bash. Leia o plano
 e revise o diff antes de fazer commit. Para repetir uma instalação, use
-`npx zhinan@X.Y.Z`; o lock registra a tag e o commit instalados.
+`npx zhinan@X.Y.Z`; o lock registra a versão instalada.
 
 ## Comandos
 
@@ -132,38 +129,18 @@ transição.
   conflito: a cada atualização vale a política, e sem terminal é preciso
   `--on-conflict`.
 
-### Migração dos docs para `.zhinan/docs/`
-
-Em projetos instalados com os padrões em `docs/standards/`:
-
-```sh
-npx zhinan@latest update --plan
-npx zhinan@latest update
-```
-
-- Os padrões passam para `.zhinan/docs/standards/`.
-- Arquivos antigos intactos saem, com backup. Os editados por você ficam em
-  `docs/standards/` e são listados; leve as suas mudanças para o novo local.
-- O bloco do `CLAUDE.md` passa a apontar para o novo local. Se você editou o
-  bloco, ele é preservado e a nova versão vai para `.zhinan/incoming/`. Se colou
-  o trecho à mão, troque `@docs/standards/README.md` por
-  `@.zhinan/docs/standards/README.md`.
-- `.zhinan/` passa a ser ignorada pelo git. Se o `lock.json` já estava
-  versionado, a CLI avisa; retire-o do índice com
-  `git rm -r --cached .zhinan`. Quem fizer `pull` desse commit perde o
-  `lock.json` local e precisa rodar o `install` de novo.
-
 ### `diff`
 
 Não altera nada. Compara cada arquivo com a pendência em `.zhinan/incoming/`,
-quando houver, ou com a versão instalada, lida da fonte e do commit registrados
-no lock. A fonte só é acessada quando a comparação precisa dela. Sem diferenças,
-informa e termina com código `0`. Avisa quando a diferença é somente de fim de
-linha. Para ver o que outra versão mudaria, use `npx zhinan@X.Y.Z update --plan`.
+quando houver, ou com o original instalado, guardado em `.zhinan/base/`. Por
+isso funciona sem rede e com qualquer versão da CLI. Se a cópia faltar ou tiver
+sido alterada, o comando falha e indica como recriá-la. Sem diferenças, informa
+e termina com código `0`. Avisa quando a diferença é somente de fim de linha.
+Para ver o que outra versão mudaria, use `npx zhinan@X.Y.Z update --plan`.
 
 ### `remove`
 
-Funciona sem rede, a partir do lock. Apaga, com backup, somente o que a CLI
+Funciona a partir do lock. Apaga, com backup, somente o que a CLI
 instalou e continua intacto; o resto permanece e é listado. Um scope exigido por
 outro só sai com `--cascade`, que remove também os dependentes. Remover
 `claude-md` retira o bloco e os marcadores; remover um scope com fragmento
@@ -293,7 +270,8 @@ instalação falha sem gravar. Um arquivo editado só é substituído com
 
 | Caminho | Conteúdo |
 |---|---|
-| `lock.json` | origem, versão, commit e hash de cada arquivo |
+| `lock.json` | versão e hash de cada arquivo instalado |
+| `base/` | original de cada arquivo instalado, usado pelo `diff` |
 | `docs/standards/` | padrões de engenharia do scope `docs` |
 | `jira.json` | o seu config do Jira |
 | `backup/<data>/` | cópia de tudo que foi substituído |
@@ -337,11 +315,11 @@ usuário, criado a partir de um modelo que só pode ter valores fictícios.
 Para lançar uma versão, mesmo que só o kit tenha mudado:
 
 1. defina a mesma `version` em `package.json` e `kit.json`;
-2. crie e envie a tag `vX.Y.Z`;
-3. só então publique no npm.
+2. publique no npm;
+3. crie e envie a tag `vX.Y.Z`, para registrar o que foi publicado.
 
-Sem a tag, a versão publicada não consegue obter o kit. Não mova tags já
-publicadas.
+Um caminho novo no `kit.json` também precisa estar em `files` no
+`package.json`; um teste confere o conteúdo do pacote.
 
 ## Desenvolvimento
 
@@ -350,8 +328,7 @@ npm run lint
 npm test
 ```
 
-A CLI de um clone busca o kit na tag do repositório oficial; mudanças locais no
-kit são exercitadas pelos testes, que injetam um repositório local.
+`node bin/zhinan.js` em um clone usa o kit do próprio clone.
 
 ## Licença
 

@@ -5,11 +5,11 @@ import { serializeLock } from '../domain/lock.js';
 import { CLAUDE_SCOPE } from '../domain/manifest.js';
 import { pathKey } from '../domain/paths.js';
 import { ACTIONS, ORIGINS, classify, decideForeign, recorded, writesToProject } from '../domain/plan.js';
-import { baselineOf, movedRecords, recordFiles, recordFrom, replaceSuperseded, supersededScopes } from '../domain/records.js';
-import { redactCredentials, sanitizeText } from '../domain/text.js';
+import { movedRecords, recordFiles, recordFrom, replaceSuperseded, supersededScopes, versionOf } from '../domain/records.js';
 import { INCOMING_DIR } from '../infra/apply.js';
 import { canRename, gitState, readLockOrEmpty, readOptional } from '../infra/destination.js';
 import { applyWithProgress } from './apply.js';
+import { baseWrites } from './base.js';
 import { staleIncoming } from './incoming.js';
 import { loadKit } from './kit.js';
 import { planGitignore, warnTracked } from './gitignore.js';
@@ -23,10 +23,9 @@ function findRecord(lock, scope, path) {
 }
 
 /** Registro do mesmo arquivo sob um nome que só difere em maiúsculas. */
-async function findRenamed(root, lock, path, kit) {
+async function findRenamed(root, lock, path) {
   for (const [name, entry] of Object.entries(lock.scopes)) {
-    // Registros de outra fonte só contam para os scopes desta execução (mirror, repositório movido).
-    if (name === CLAUDE_SCOPE || (entry.source !== kit.source && !kit.resolved.includes(name))) continue;
+    if (name === CLAUDE_SCOPE) continue;
     for (const [other, record] of Object.entries(entry.files)) {
       if (other !== path && pathKey(other) === pathKey(path) && (await canRename(root, other, path))) {
         return { from: other, record };
@@ -36,8 +35,8 @@ async function findRenamed(root, lock, path, kit) {
   return null;
 }
 
-async function planFile(root, lock, kit, { scope, path, content, flag, scopePolicy }) {
-  const renamed = await findRenamed(root, lock, path, kit);
+async function planFile(root, lock, { scope, path, content, flag, scopePolicy }) {
+  const renamed = await findRenamed(root, lock, path);
   const own = findRecord(lock, scope, path);
   const record = renamed && own?.origin !== ORIGINS.INSTALLED ? renamed.record : own;
   // Só o que a CLI instalou muda de nome em disco; o conteúdo é decidido como sempre.
@@ -57,19 +56,10 @@ export async function planFiles(root, kit, lock, flag) {
     const scopePolicy = kit.manifest.scopes.get(scope).onConflict;
     for (const { path, content } of files) {
       if (items.has(path)) items.get(path).scopes.push(scope);
-      else items.set(path, await planFile(root, lock, kit, { scope, path, content, flag, scopePolicy }));
+      else items.set(path, await planFile(root, lock, { scope, path, content, flag, scopePolicy }));
     }
   }
   return [...items.values()];
-}
-
-/** Scopes desta execução que o lock registra como vindos de outra fonte. */
-export function warnSourceChange(lock, kit, warn) {
-  for (const name of kit.resolved) {
-    const previous = lock.scopes[name]?.source;
-    if (previous === undefined || previous === kit.source) continue;
-    warn(`${name} veio de ${redactCredentials(sanitizeText(previous))} e passará a vir de ${kit.source}`);
-  }
 }
 
 export function warnRenames(items, warn) {
@@ -133,16 +123,13 @@ export function toWrites(items) {
   });
 }
 
-/** Metadados do scope nesta versão; os registros anteriores guardam de onde vieram. */
+/** Metadados do scope nesta versão; os registros anteriores guardam a versão de onde vieram. */
 export function scopeEntry(kit, name, previous) {
   const files = Object.entries(previous?.files ?? {}).map(([path, record]) => [
     path,
-    name === CLAUDE_SCOPE ? record : recordFrom(record, baselineOf(previous, record), kit),
+    name === CLAUDE_SCOPE ? record : recordFrom(record, versionOf(previous, record), kit.version),
   ]);
   return {
-    source: kit.source,
-    ref: kit.ref,
-    commit: kit.commit,
     version: kit.version,
     requires: kit.manifest.scopes.get(name).requires,
     fragment: kit.fragments.get(name),
@@ -192,10 +179,10 @@ export async function resolveConflicts(items, { interactive, yes, ui }) {
 }
 
 export async function install(options) {
-  const { root, scopes, flag, planOnly, yes, ui, gitOptions, now, beforeWrite } = options;
+  const { root, kitRoot, scopes, flag, planOnly, yes, ui, gitOptions, now, beforeWrite } = options;
   // Sem scopes na linha de comando, a interface pergunta depois de ler o manifesto.
   const select = async (manifest) => ui.selectScopes({ manifest, root, git: await gitState(root, gitOptions) });
-  const kit = await loadKit({ ...options, cwd: root }, { requested: scopes.length > 0 ? scopes : select, withFiles: true });
+  const kit = await loadKit(kitRoot, { requested: scopes.length > 0 ? scopes : select, withFiles: true });
   const lock = await readLockOrEmpty(root);
   const files = await planFiles(root, kit, lock, flag);
   const superseded = supersededScopes(lock, files, kit);
@@ -206,7 +193,6 @@ export async function install(options) {
 
   await checkWorkingTree(root, { ...options, warn: ui.warn });
   await warnTracked(root, { gitOptions, warn: ui.warn });
-  warnSourceChange(lock, kit, ui.warn);
   warnPermissions(configs, ui.warn);
   warnRenames(planned, ui.warn);
   const handled = new Set(files.flatMap((item) => [item.path, item.renamedFrom]));
@@ -218,7 +204,8 @@ export async function install(options) {
   if (!confirmed && !(await ui.confirm(items))) throw new CancelledError('cancelado: nada foi alterado');
 
   const lockContent = Buffer.from(serializeLock(nextLock(lock, kit, recorded(items), superseded)));
-  const change = { writes: [...toWrites(items), ...(await staleIncoming(root, recorded(items)))], lock: lockContent };
+  const writes = [...toWrites(items), ...baseWrites(recorded(items)), ...(await staleIncoming(root, recorded(items)))];
+  const change = { writes, lock: lockContent };
   const { backupDir } = await applyWithProgress(root, change, { ui, items, now, beforeWrite });
   const snippet = block ? null : composeFragments(kit.resolved.map((name) => kit.fragments.get(name))) || null;
   return { verb: 'instalado', status: 'applied', kit, items, backupDir, snippet, notes: configNotes(items) };
