@@ -41,7 +41,7 @@ test('todo caminho e fragmento declarado no kit.json existe', () => {
 test('nada gerado pelo OpenSpec nem interno ao projeto é distribuído', () => {
   const sources = Object.values(kit.scopes).flatMap((scope) => (scope.paths ?? []).map((entry) => entry.from ?? entry));
   for (const path of sources.flatMap(filesOf)) {
-    assert.match(path, /^(docs\/standards\/|\.claude\/agents\/zn-|\.claude\/commands\/zn-ticket\.md$|\.claude\/scripts\/zn-(jira|bash-guard)\.mjs$)/);
+    assert.match(path, /^(docs\/standards\/|\.claude\/agents\/zn-|\.claude\/commands\/zn-ticket\.md$|\.claude\/scripts\/zn-(jira|git|bash-guard)\.mjs$)/);
   }
 });
 
@@ -53,6 +53,32 @@ test('o kit.json instala os docs em .zhinan/docs e declara o scope jira', async 
   assert.deepEqual(manifest.scopes.get('jira').paths, ['.claude/scripts/zn-jira.mjs']);
   assert.deepEqual(manifest.scopes.get('jira').userConfig, { from: 'claude/jira.template.json', to: '.zhinan/jira.json' });
   assert.deepEqual(manifest.scopes.get('jira').requires, []);
+});
+
+test('o kit.json declara o scope git, sem dependências', async () => {
+  const { parseManifest } = await import('../src/domain/manifest.js');
+  const git = parseManifest(read('kit.json')).scopes.get('git');
+
+  assert.deepEqual(git.paths, ['.claude/scripts/zn-git.mjs']);
+  assert.deepEqual(git.userConfig, { from: 'claude/git.template.json', to: '.zhinan/git.json' });
+  assert.deepEqual(git.requires, []);
+});
+
+test('o modelo do config do git só tem valores fictícios', async () => {
+  const { assertPlaceholderTemplate, isPlaceholder } = await import('../src/domain/user-config.js');
+  assertPlaceholderTemplate(read('claude/git.template.json'), 'claude/git.template.json');
+  const template = JSON.parse(read('claude/git.template.json'));
+  for (const field of ['provider', 'url', 'token']) assert.ok(isPlaceholder(template[field]), field);
+});
+
+test('o fluxo abre o PR pelo MCP ou pelo script, nunca pelo gh', () => {
+  const release = read('.claude/agents/zn-release.md');
+  for (const path of ['.claude/agents/zn-release.md', '.claude/commands/zn-ticket.md']) {
+    assert.match(read(path), /^(allowed-)?tools:.*mcp__github__\*, mcp__gitlab__\*/m, path);
+    assert.match(read(path), /zn-git\.mjs/, path);
+    assert.doesNotMatch(read(path), /gh pr/, path);
+  }
+  assert.match(release, /nunca crie o PR sem a aprovação/);
 });
 
 test('o fragmento do CLAUDE.md aponta para os docs em .zhinan/docs', () => {

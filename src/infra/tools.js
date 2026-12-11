@@ -5,14 +5,14 @@ const MAX_OUTPUT_BYTES = 64 * 1024;
 
 /**
  * Executa uma ferramenta sem shell (SEC-012). Devolve { found, code, stdout }. O stderr
- * é sempre descartado e o stdout só é lido com `capture`.
+ * é sempre descartado.
  */
-export function runTool(command, args, { cwd, env = process.env, capture = true, timeoutMs = TIMEOUT_MS } = {}) {
+export function runTool(command, args, { cwd, env = process.env, timeoutMs = TIMEOUT_MS } = {}) {
   return new Promise((resolve) => {
     const child = spawn(command, args, {
       cwd,
-      env: { ...env, OPENSPEC_TELEMETRY: '0', DO_NOT_TRACK: '1', GH_PROMPT_DISABLED: '1' },
-      stdio: ['ignore', capture ? 'pipe' : 'ignore', 'ignore'],
+      env: { ...env, OPENSPEC_TELEMETRY: '0', DO_NOT_TRACK: '1' },
+      stdio: ['ignore', 'pipe', 'ignore'],
     });
     let stdout = '';
     let settled = false;
@@ -20,14 +20,14 @@ export function runTool(command, args, { cwd, env = process.env, capture = true,
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      child.stdout?.destroy();
+      child.stdout.destroy();
       resolve(result);
     };
     const timer = setTimeout(() => {
       child.kill('SIGKILL');
       finish({ found: true, code: null, stdout: '' });
     }, timeoutMs);
-    child.stdout?.on('data', (chunk) => {
+    child.stdout.on('data', (chunk) => {
       if (stdout.length < MAX_OUTPUT_BYTES) stdout += chunk;
     });
     child.on('error', (error) => finish({ found: error.code !== 'ENOENT', code: null, stdout: '' }));

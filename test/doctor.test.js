@@ -5,13 +5,11 @@ import { join } from 'node:path';
 import { runTool } from '../src/infra/tools.js';
 import { snapshot, tempDir, writeFiles, zhinan } from './support/fixtures.js';
 
-const TOKEN = 'ghp_tokenFicticio1234567890';
+const TOKEN = 'token-ficticio-1234567890';
 
 const GIT = 'echo "git version 2.47.1"';
-const OPENSPEC = 'echo "1.3.0"';
-// Imprime um token fictício nos dois fluxos para provar que nada é repassado.
-const gh = (authCode) => `if [ "$1" = "--version" ]; then echo "gh version 2.60.0 ${TOKEN}"; exit 0; fi
-echo "Token: ${TOKEN}"; echo "Token: ${TOKEN}" >&2; exit ${authCode}`;
+// Imprime um token fictício nos dois fluxos para provar que só a versão é repassada.
+const OPENSPEC = `echo "1.3.0 ${TOKEN}"; echo "${TOKEN}" >&2`;
 
 /** Diretório com executáveis simulados, usado como único PATH. */
 function tools(t, scripts) {
@@ -31,29 +29,22 @@ async function run(t, scripts) {
   return result;
 }
 
-test('doctor: tudo presente mostra versões e autenticação', async (t) => {
-  const result = await run(t, { git: GIT, gh: gh(0), openspec: OPENSPEC });
+test('doctor: tudo presente mostra as versões, sem checar o gh', async (t) => {
+  const result = await run(t, { git: GIT, openspec: OPENSPEC });
   assert.equal(result.code, 0, result.stderr);
   assert.match(result.stdout, /ok\s+git\s+2\.47\.1/);
-  assert.match(result.stdout, /ok\s+gh\s+2\.60\.0, autenticado/);
   assert.match(result.stdout, /ok\s+openspec\s+1\.3\.0/);
+  assert.doesNotMatch(result.stdout, /\bgh\b/);
 });
 
 test('doctor: ferramenta opcional ausente gera aviso e código zero', async (t) => {
   const result = await run(t, { git: GIT });
   assert.equal(result.code, 0, result.stderr);
-  assert.match(result.stdout, /aviso\s+gh\s+não encontrado/);
   assert.match(result.stdout, /aviso\s+openspec\s+não encontrado/);
 });
 
-test('doctor: gh não autenticado gera aviso', async (t) => {
-  const result = await run(t, { git: GIT, gh: gh(1), openspec: OPENSPEC });
-  assert.equal(result.code, 0);
-  assert.match(result.stdout, /aviso\s+gh\s+2\.60\.0, não autenticado/);
-});
-
 test('doctor: sem git aponta a falta e termina com erro', async (t) => {
-  const result = await run(t, { gh: gh(0), openspec: OPENSPEC });
+  const result = await run(t, { openspec: OPENSPEC });
   assert.equal(result.code, 1);
   assert.match(result.stdout, /erro\s+git\s+não encontrado/);
   assert.match(result.stderr, /git é obrigatório/);

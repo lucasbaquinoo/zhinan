@@ -7,8 +7,8 @@
 
 - Node 20.12 ou superior e `git`.
 - Os agentes distribuídos pressupõem OpenSpec no projeto, Jira (MCP `atlassian`
-  ou o scope `jira`) e GitHub (`gh`). A CLI não instala nem configura essas
-  ferramentas.
+  ou o scope `jira`) e GitHub ou GitLab (MCP do provedor ou o scope `git`). A
+  CLI não instala nem configura essas ferramentas.
 
 ## Instalação
 
@@ -23,7 +23,7 @@ baixada, funciona sem rede. A versão do kit é a versão do pacote executado:
 
 ```sh
 npx zhinan@latest install     # a mais recente
-npx zhinan@3.1.0 install      # uma versão específica
+npx zhinan@3.2.0 install      # uma versão específica
 ```
 
 Sem `@latest` ou `@X.Y.Z`, o `npx` pode usar uma cópia local antiga. Para ter o
@@ -148,8 +148,8 @@ recompõe o bloco. Aceita `--plan` e `--yes`.
 
 ### `doctor`
 
-Mostra a presença e a versão de `git` e `openspec`, e se o `gh` está
-autenticado, sem exibir tokens. Só a falta do `git` gera código `1`.
+Mostra a presença e a versão de `git` e `openspec`, sem exibir tokens. Só a
+falta do `git` gera código `1`.
 
 ## No terminal
 
@@ -189,6 +189,7 @@ NO_COLOR=1 zhinan status
 | `docs` | `.zhinan/docs/standards/` | |
 | `agents` | `.claude/agents/zn-*.md` e `.claude/scripts/zn-bash-guard.mjs` | `docs` |
 | `jira` | `.claude/scripts/zn-jira.mjs` e `.zhinan/jira.json` | |
+| `git` | `.claude/scripts/zn-git.mjs` e `.zhinan/git.json` | |
 | `commands` | `.claude/commands/zn-ticket.md` (`/zn-ticket`) | `agents` |
 | `claude-md` | bloco delimitado no `CLAUDE.md` | |
 
@@ -236,6 +237,85 @@ bloqueia qualquer outro comando. O Claude Code só executa o hook em pasta
 confiável (aceite o diálogo de confiança ao abrir o projeto); fora disso, a
 restrição é só instrução do agente.
 
+## GitHub e GitLab sem o MCP
+
+O `zn-release` abre o Pull Request ou Merge Request pelo MCP `github` ou
+`gitlab`, conforme o repositório. Sem ele, usa o script do scope `git`:
+
+```sh
+zhinan install git
+```
+
+Preencha `.zhinan/git.json`:
+
+| Campo | Valor |
+|---|---|
+| `provider` | `github` ou `gitlab` |
+| `url` | endereço que você usa no navegador, somente `https://`: `https://github.com`, `https://gitlab.com` ou o da sua instância, inclusive com subcaminho |
+| `token` | token de acesso |
+| `repository` | `dono/projeto` ou `grupo/subgrupo/projeto`; opcional, lido do remote `origin` |
+
+O token vai somente ao host de `url`, qualquer que seja o remote.
+
+### Gerar o token com o menor privilégio
+
+O script só lista e cria pedidos. Ele não faz merge, não lê o código e não faz
+push (o `git push` usa as suas credenciais do git, não este token). Em qualquer
+provedor, limite o token a um repositório e defina uma validade curta.
+
+**GitHub:** em *Settings → Developer settings → Personal access tokens →
+Fine-grained tokens*:
+
+| Opção | Valor |
+|---|---|
+| Resource owner | o dono do repositório (a organização pode exigir aprovação) |
+| Repository access | *Only select repositories*, só o do projeto |
+| Repository permissions → Pull requests | *Read and write* |
+| Repository permissions → Metadata | *Read-only* (marcada automaticamente) |
+
+Não conceda mais nada. Se a criação responder 403, acrescente *Contents:
+Read-only*. Evite o token clássico: o escopo `repo` dá leitura e escrita em
+todos os repositórios que você acessa. Use-o somente se a sua instância não
+oferecer o fine-grained.
+
+**GitLab:** use a primeira opção disponível na sua instância.
+
+1. **Token pessoal granular** (GitLab 19.2 ou superior, em qualquer plano): em
+   *Access → Personal access tokens → Generate token → Fine-grained token*,
+   selecione só o projeto e, no recurso *Merge Request*, as ações *Read* e
+   *Create*.
+2. **Token de projeto** (qualquer licença em instância própria; Premium ou
+   Ultimate no gitlab.com): em *Settings → Access tokens* do projeto, papel
+   *Developer* e escopo `api`.
+3. **Token pessoal com escopo `api`:** último recurso, porque dá leitura e
+   escrita em tudo que a sua conta acessa.
+
+Os escopos `read_api` e `write_repository` não servem: nenhum dos dois cria
+Merge Request.
+
+### Onde guardar o token
+
+Prefira informá-lo por variável de ambiente, que tem precedência sobre o campo
+`token`: `GITHUB_TOKEN` ou `GITLAB_TOKEN`, conforme o provedor. O config segue
+as mesmas regras do config do Jira: é seu, criado com modo `0600` e nunca
+atualizado ou removido pela CLI.
+
+```sh
+node .claude/scripts/zn-git.mjs find --head feature/PROJ-123-x --base main
+node .claude/scripts/zn-git.mjs create --head feature/PROJ-123-x --base main --draft < texto.txt
+```
+
+Em `create`, a primeira linha do texto é o título e o restante, a descrição. Se
+já houver um pedido aberto para as mesmas branches, ele é devolvido e nada é
+criado.
+
+### Instância própria
+
+- **Certificado de uma CA interna:** aponte o Node para ela com
+  `export NODE_EXTRA_CA_CERTS=/caminho/ca.pem`.
+- **Proxy:** o Node ignora `HTTPS_PROXY` por padrão. Versões recentes aceitam
+  `NODE_USE_ENV_PROXY=1`; nas demais, use o MCP.
+
 ## CLAUDE.md
 
 - Sem o scope `claude-md`, o `CLAUDE.md` nunca é gravado: o `install` imprime no
@@ -274,6 +354,7 @@ instalação falha sem gravar. Um arquivo editado só é substituído com
 | `base/` | original de cada arquivo instalado, usado pelo `diff` |
 | `docs/standards/` | padrões de engenharia do scope `docs` |
 | `jira.json` | o seu config do Jira |
+| `git.json` | o seu config do GitHub ou GitLab |
 | `backup/<data>/` | cópia de tudo que foi substituído |
 | `incoming/` | versões do kit para você revisar |
 

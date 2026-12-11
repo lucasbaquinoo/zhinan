@@ -31,9 +31,15 @@ export function warnPermissions(items, warn, platform = process.platform) {
   }
 }
 
+// Variável que substitui o campo `token` de cada config.
+const TOKEN_VARIABLES = {
+  '.zhinan/jira.json': 'JIRA_API_TOKEN',
+  '.zhinan/git.json': 'GITHUB_TOKEN ou GITLAB_TOKEN',
+};
+
 /** O que o usuário precisa fazer depois de criarmos o arquivo. */
 export function configNotes(items) {
   return items
     .filter((item) => item.kind === 'config' && item.action === ACTIONS.INSTALL)
-    .map((item) => `preencha ${item.path} (substitua os valores entre < >); o token também pode vir da variável JIRA_API_TOKEN`);
+    .map((item) => `preencha ${item.path} (substitua os valores entre < >); o token também pode vir da variável ${TOKEN_VARIABLES[item.path]}`);
 }
