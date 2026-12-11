@@ -4,8 +4,8 @@ import { sanitizeText } from './text.js';
 // Allowlist fixa na CLI: a fonte não pode ampliar os destinos (SEC-010).
 export const ALLOWED_ROOTS = ['.zhinan/docs', '.claude/agents', '.claude/commands', '.claude/scripts'];
 
-// Único arquivo do usuário que um scope pode criar dentro de `.zhinan/` (SEC-010).
-export const USER_CONFIG_PATH = '.zhinan/jira.json';
+// Únicos arquivos do usuário que um scope pode criar dentro de `.zhinan/` (SEC-010).
+export const USER_CONFIG_PATHS = ['.zhinan/jira.json', '.zhinan/git.json'];
 
 const FORBIDDEN_SEGMENTS = new Set(['.git', '.zhinan']);
 const FORBIDDEN_FILES = new Set(['claude.md', 'claude.local.md']);
@@ -50,10 +50,10 @@ export function assertAllowedFile(path) {
   return path;
 }
 
-/** O destino do arquivo de configuração do usuário é fixo. */
+/** Os destinos de configuração do usuário são fixos. */
 export function assertUserConfigDestination(path) {
   assertSafeRelativePath(path);
-  if (path !== USER_CONFIG_PATH) throw new PathError(`destino não permitido para configuração: ${path}`);
+  if (!USER_CONFIG_PATHS.includes(path)) throw new PathError(`destino não permitido para configuração: ${path}`);
   return path;
 }
 

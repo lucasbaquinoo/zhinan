@@ -2,24 +2,9 @@
 
 ## Purpose
 
-Permite instalar em outros projetos, por scopes, o conteúdo versionado de um kit de engenharia hospedado em git, sem destruir arquivos locais nem confiar cegamente na fonte.
+Permite instalar em outros projetos, por scopes, o conteúdo versionado de um kit de engenharia distribuído dentro da própria CLI, sem destruir arquivos locais.
 
 ## Requirements
-
-### Requirement: Falhas na obtenção do kit
-Quando o kit não puder ser obtido ou interpretado, a CLI SHALL terminar com código diferente de zero e mensagem sem stack trace, e MUST NOT alterar o destino.
-
-#### Scenario: Fonte inacessível ou sem resposta
-- **WHEN** o repositório não existe, exige autenticação indisponível ou excede o tempo limite
-- **THEN** a CLI termina com erro sem aguardar entrada
-
-#### Scenario: Manifesto ausente ou inválido
-- **WHEN** não há `kit.json`, o `schema` é desconhecido, falta `version` ou algum campo é inválido
-- **THEN** a CLI termina com erro que descreve o problema
-
-#### Scenario: git indisponível
-- **WHEN** o `git` não está instalado
-- **THEN** a CLI termina com erro informando o pré-requisito
 
 ### Requirement: Listagem de scopes
 O comando `list` SHALL exibir os scopes do manifesto, com descrição e dependências, sem gravar nada.
@@ -124,15 +109,19 @@ A política SHALL vir de `--on-conflict`, depois do `onConflict` do scope, depoi
 - **THEN** o manifesto é rejeitado
 
 ### Requirement: Lockfile
-Após aplicar, a CLI SHALL registrar em `.zhinan/lock.json` cada scope, sua fonte, referência, commit, versão e dependências, e para cada arquivo o hash e a origem (instalado, preexistente ou mantido).
+Após aplicar, a CLI SHALL registrar em `.zhinan/lock.json`, no `schema` 2, cada scope, sua versão e dependências, e para cada arquivo o hash, a origem (instalado, preexistente ou mantido) e a versão do conteúdo quando diferir da do scope. Outro `schema` MUST ser recusado.
 
 #### Scenario: Registro da instalação
 - **WHEN** uma instalação termina com sucesso
-- **THEN** o lock descreve os scopes e arquivos, sem credenciais da fonte
+- **THEN** o lock descreve os scopes e arquivos, sem fonte, referência ou commit
 
 #### Scenario: Lock inválido
-- **WHEN** o lock existente está corrompido ou referencia caminho não permitido
+- **WHEN** o lock existente está corrompido, tem `schema` desconhecido ou referencia caminho não permitido
 - **THEN** a CLI termina com erro e não grava nada
+
+#### Scenario: Lock do formato anterior
+- **WHEN** o projeto tem um lock do `schema` 1
+- **THEN** a CLI termina com erro que orienta apagar `.zhinan/lock.json` e executar `install`, sem alterar o projeto
 
 ### Requirement: Aplicação reversível
 Todo arquivo existente que for substituído MUST ter cópia em `.zhinan/backup/<data>/`. Se a aplicação falhar, a CLI SHALL restaurar o estado anterior e não atualizar o lock. A pasta `.zhinan/` inteira, incluindo `backup/`, `incoming/` e `lock.json`, SHALL ser ignorada pelo git do projeto.
@@ -216,25 +205,6 @@ O comando `status` SHALL mostrar, sem acessar a fonte, a versão e o estado de c
 - **WHEN** não há lockfile
 - **THEN** a CLI informa que nada foi instalado
 
-### Requirement: Destinos permitidos
-A CLI SHALL aceitar do manifesto somente destinos em `.zhinan/docs/`, `.claude/agents/`, `.claude/commands/` e `.claude/scripts/`, além do arquivo de configuração `.zhinan/jira.json`. Qualquer outro destino MUST invalidar a operação inteira. Caminhos em `docs/` registrados no lock por versões anteriores SHALL ser aceitos somente para retirada.
-
-#### Scenario: Travessia de diretório
-- **WHEN** o manifesto referencia caminho absoluto ou com `..`
-- **THEN** a CLI termina com erro e não grava nada
-
-#### Scenario: Destino sensível
-- **WHEN** o manifesto referencia `.claude/settings.json`, `.git/hooks/`, `CLAUDE.md`, `.zhinan/lock.json`, `.zhinan/backup/`, `.zhinan/incoming/` ou outro caminho em `.zhinan/` fora de `.zhinan/docs/` e do arquivo de configuração
-- **THEN** a CLI termina com erro e não grava nada
-
-#### Scenario: Docs no local antigo
-- **WHEN** o manifesto declara `docs/standards` como destino
-- **THEN** a CLI termina com erro e não grava nada
-
-#### Scenario: Lock de versão anterior
-- **WHEN** o lock registra arquivos em `docs/standards/` de uma instalação anterior
-- **THEN** a CLI aceita o lock e usa esses caminhos somente para retirar ou manter os arquivos antigos
-
 ### Requirement: Proteção contra links simbólicos
 A CLI MUST NOT instalar links simbólicos da fonte nem gravar através de links simbólicos existentes no destino.
 
@@ -245,28 +215,6 @@ A CLI MUST NOT instalar links simbólicos da fonte nem gravar através de links 
 #### Scenario: Link no destino
 - **WHEN** um caminho a gravar, inclusive em `.zhinan/` ou o `CLAUDE.md`, passa por um link simbólico
 - **THEN** a CLI termina com erro e não grava nada
-
-### Requirement: Fonte tratada como entrada não confiável
-A CLI SHALL acessar somente URLs HTTPS ou SSH e caminhos locais, inclusive quando a fonte vem do lock, MUST NOT executar conteúdo obtido, SHALL limitar quantidade e tamanho dos arquivos e MUST NOT exibir credenciais.
-
-#### Scenario: Protocolo ou argumento malicioso
-- **WHEN** a fonte registrada no lock começa com `-` ou usa um protocolo não permitido
-- **THEN** a CLI rejeita o valor sem executar o `git`
-
-#### Scenario: Limite excedido
-- **WHEN** um arquivo ou a quantidade de arquivos excede o limite
-- **THEN** a CLI termina com erro e não grava nada
-
-#### Scenario: Credencial na URL
-- **WHEN** a URL contém senha e a operação falha
-- **THEN** a mensagem não contém a credencial
-
-### Requirement: Versão de origem de cada registro
-Quando o hash de um registro vier de uma versão diferente da do scope, o lock SHALL guardar o commit e a fonte de origem, e `diff` MUST comparar com essa versão.
-
-#### Scenario: Compartilhado atualizado por outro scope
-- **WHEN** `diff` examina um scope cujo arquivo compartilhado foi atualizado por outro
-- **THEN** a comparação usa a versão da qual veio o hash registrado
 
 ### Requirement: Arquivos declarados por vários scopes
 Um arquivo declarado por mais de um scope instalado SHALL ser gravado uma vez e registrado no lock em todos eles, com o mesmo hash.
@@ -293,46 +241,6 @@ A CLI MUST recusar um lock cujo fragmento contenha marcadores do zhinan ou carac
 - **WHEN** um fragmento do lock contém um marcador do zhinan
 - **THEN** o comando falha e o `CLAUDE.md` permanece igual
 
-### Requirement: Configuração de SSH do usuário
-Ao obter o kit por SSH, a CLI SHALL usar o comando configurado pelo usuário, na precedência `GIT_SSH_COMMAND`, `core.sshCommand` e `GIT_SSH`, e MUST pedir modo não interativo a comandos OpenSSH que não venham de `GIT_SSH`.
-
-#### Scenario: core.sshCommand
-- **WHEN** o usuário configurou `core.sshCommand`
-- **THEN** a CLI executa esse comando com o modo não interativo
-
-#### Scenario: Programa que não é OpenSSH
-- **WHEN** o comando configurado é o PuTTY, ou a variante declarada não é `ssh`
-- **THEN** a CLI executa o comando sem acrescentar opções
-
-#### Scenario: GIT_SSH
-- **WHEN** somente `GIT_SSH` está definido
-- **THEN** a CLI executa esse programa sem acrescentar opções
-
-### Requirement: Fonte e versão vinculadas à CLI
-Os comandos `list`, `claude`, `install` e `update` SHALL obter o kit do repositório oficial declarado no pacote da CLI, na tag `v<versão da CLI>`, sem parâmetros. Argumentos, variáveis de ambiente lidas pela CLI e o conteúdo do projeto MUST NOT alterar essa origem. A configuração de transporte do git do usuário (proxy, certificados, SSH, `url.<base>.insteadOf`) continua valendo e não é controlada pela CLI. O lock SHALL registrar a tag e o commit resolvidos.
-
-#### Scenario: Instalação sem parâmetros de origem
-- **WHEN** o usuário instala um scope informando somente o nome
-- **THEN** os arquivos correspondem à tag da versão da CLI no repositório oficial
-- **AND** a saída informa a fonte, a versão do kit e o commit resolvido
-- **AND** o lock registra a fonte, a tag e o commit
-
-#### Scenario: Consulta sem parâmetros de origem
-- **WHEN** o usuário executa `list` ou `claude`
-- **THEN** o conteúdo vem da mesma origem e nada é gravado
-
-#### Scenario: Tag da versão ausente
-- **WHEN** o repositório oficial não tem a tag da versão da CLI
-- **THEN** a CLI termina com erro que informa a tag e a fonte e não grava nada
-
-#### Scenario: Branch com o nome da tag
-- **WHEN** existe somente uma branch com o nome da tag esperada
-- **THEN** a CLI termina com erro e não grava nada
-
-#### Scenario: Tentativa de desviar a origem
-- **WHEN** há variáveis de ambiente ou um lock apontando para outra fonte
-- **THEN** `install` continua obtendo o kit do repositório oficial
-
 ### Requirement: Opções de fonte e versão recusadas
 A CLI MUST recusar `--source` e `--ref` em qualquer comando, com erro de uso que explica que a versão é escolhida por `npx zhinan@X.Y.Z`. A mensagem MUST NOT repetir o valor informado.
 
@@ -343,18 +251,6 @@ A CLI MUST recusar `--source` e `--ref` em qualquer comando, com erro de uso que
 #### Scenario: Credencial no valor recusado
 - **WHEN** o valor recusado é uma URL com senha
 - **THEN** a saída não contém a credencial
-
-### Requirement: Aviso de troca de fonte
-Quando `install` ou `update` afetar um scope registrado no lock com fonte diferente da oficial, a CLI SHALL avisar, junto do plano, que ele passará a vir do repositório oficial.
-
-#### Scenario: Projeto instalado de outra fonte
-- **WHEN** o usuário atualiza um scope cuja fonte no lock é outra
-- **THEN** o aviso aparece antes da confirmação, sem credenciais
-- **AND** após aplicar, o lock registra a fonte oficial para o scope
-
-#### Scenario: Fonte já oficial
-- **WHEN** todos os scopes afetados vieram da fonte oficial
-- **THEN** nenhum aviso de troca é exibido
 
 ### Requirement: Destino distinto da origem
 O manifesto SHALL poder declarar, para um caminho do kit, um destino diferente no projeto. A CLI MUST validar o destino contra os destinos permitidos e MUST NOT aceitar destino fora deles, com a origem sendo sempre um caminho dentro do kit.
@@ -420,3 +316,80 @@ Os agentes do kit que dependem dos padrões de engenharia SHALL verificar se `.z
 #### Scenario: Padrões instalados
 - **WHEN** `.zhinan/docs/standards/README.md` existe
 - **THEN** o agente segue o fluxo e cita as regras desse caminho
+
+### Requirement: Kit incluído no pacote da CLI
+Os comandos `list`, `claude`, `install` e `update` SHALL ler o kit incluído no pacote da CLI executada, sem acessar a rede. Argumentos, variáveis de ambiente e o conteúdo do projeto MUST NOT alterar essa origem.
+
+#### Scenario: Instalação sem rede
+- **WHEN** o usuário instala um scope sem acesso à rede
+- **THEN** os arquivos correspondem ao kit da versão da CLI
+- **AND** a saída informa a versão do kit
+
+#### Scenario: Consulta ao kit
+- **WHEN** o usuário executa `list` ou `claude`
+- **THEN** o conteúdo vem do pacote e nada é gravado
+
+#### Scenario: Tentativa de desviar a origem
+- **WHEN** há variáveis de ambiente ou um lock apontando para outra fonte
+- **THEN** `install` continua usando o kit do pacote
+
+#### Scenario: Pacote publicado completo
+- **WHEN** o pacote da CLI é gerado
+- **THEN** ele contém o manifesto e todos os arquivos que o manifesto declara
+- **AND** não contém outros arquivos de `.claude/`
+
+### Requirement: Falhas na leitura do kit
+Quando o kit não puder ser lido ou interpretado, a CLI SHALL terminar com código diferente de zero e mensagem sem stack trace, e MUST NOT alterar o destino.
+
+#### Scenario: Manifesto ausente ou inválido
+- **WHEN** não há `kit.json`, o `schema` é desconhecido, falta `version` ou algum campo é inválido
+- **THEN** a CLI termina com erro que descreve o problema
+
+#### Scenario: Pacote incompleto
+- **WHEN** um caminho declarado no manifesto não existe no pacote
+- **THEN** a CLI termina com erro que informa o caminho
+
+#### Scenario: git indisponível
+- **WHEN** o `git` não está instalado e o comando precisa dele
+- **THEN** a CLI termina com erro informando o pré-requisito
+
+### Requirement: Limites do conteúdo do kit
+A CLI MUST NOT executar conteúdo do kit e SHALL limitar a quantidade e o tamanho dos arquivos lidos.
+
+#### Scenario: Limite excedido
+- **WHEN** um arquivo ou a quantidade de arquivos excede o limite
+- **THEN** a CLI termina com erro e não grava nada
+
+### Requirement: Cópia do original instalado
+Ao aplicar `install` ou `update`, a CLI SHALL guardar em `.zhinan/base/` o conteúdo correspondente ao hash registrado de cada arquivo. A cópia MUST ser conferida contra esse hash antes de ser usada. O bloco do `CLAUDE.md` não precisa de cópia.
+
+#### Scenario: Instalação guarda o original
+- **WHEN** uma instalação termina com sucesso
+- **THEN** cada arquivo instalado tem em `.zhinan/base/` uma cópia igual ao conteúdo registrado
+
+#### Scenario: Cópia alterada
+- **WHEN** a cópia não confere com o hash do lock
+- **THEN** a CLI não a usa como original
+
+#### Scenario: Falha na aplicação
+- **WHEN** a aplicação falha
+- **THEN** o lock e as cópias usadas por ele permanecem válidos
+
+#### Scenario: Link no lugar da pasta
+- **WHEN** `.zhinan/base/` passa por um link simbólico
+- **THEN** a CLI termina com erro e não grava nada
+
+### Requirement: Destinos aceitos do manifesto
+A CLI SHALL aceitar, do manifesto e do lock, somente destinos em `.zhinan/docs/`, `.claude/agents/`, `.claude/commands/` e `.claude/scripts/`, além do arquivo de configuração `.zhinan/jira.json` declarado no manifesto. Qualquer outro destino MUST invalidar a operação inteira.
+
+#### Scenario: Travessia de diretório
+- **WHEN** o manifesto referencia caminho absoluto ou com `..`
+- **THEN** a CLI termina com erro e não grava nada
+
+#### Scenario: Destino sensível
+- **WHEN** o manifesto referencia `.claude/settings.json`, `.git/hooks/`, `CLAUDE.md`, `.zhinan/lock.json`, `.zhinan/backup/`, `.zhinan/incoming/` ou outro caminho em `.zhinan/` fora de `.zhinan/docs/` e do arquivo de configuração
+- **THEN** a CLI termina com erro e não grava nada
+
+#### Scenario: Docs no local antigo
+- **WHEN** o manifesto ou o lock referencia `docs/standards`
+- **THEN** a CLI termina com erro e não grava nada

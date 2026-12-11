@@ -366,7 +366,7 @@ test('status, update, remove e doctor aparecem no estilo da interface', async (t
   assert.match(strip(removed.stderr), /─ removido ─[\s\S]*permanecem no projeto[\s\S]*zn-dev\.md/);
 
   const doctor = await onTerminal(kit, ['doctor'], { env: { ...UTF8, PATH: '/nao-existe' } });
-  assert.match(strip(doctor.stdout), /verificando o ambiente\n ✖ git\s+não encontrado\n ⚠ gh/);
+  assert.match(strip(doctor.stdout), /verificando o ambiente\n ✖ git\s+não encontrado\n ⚠ openspec/);
 });
 
 test('sem Unicode: caixas, marcas, setas e banner usam somente ASCII', async (t) => {

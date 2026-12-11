@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "version": "3.1.0",
+  "version": "3.2.0",
   "scopes": {
     "docs": {
       "description": "Padrões de engenharia ARQ, SEC e COD",
@@ -17,6 +17,11 @@
       "description": "Acesso ao Jira pela API quando o MCP não está habilitado",
       "paths": [".claude/scripts/zn-jira.mjs"],
       "userConfig": { "from": "claude/jira.template.json", "to": ".zhinan/jira.json" }
+    },
+    "git": {
+      "description": "Pull Request e Merge Request pela API quando o MCP não está habilitado",
+      "paths": [".claude/scripts/zn-git.mjs"],
+      "userConfig": { "from": "claude/git.template.json", "to": ".zhinan/git.json" }
     },
     "commands": {
       "description": "Comando /zn-ticket",

@@ -6,35 +6,8 @@ Mantém os scopes já instalados em um projeto: atualiza, compara, remove e diag
 
 ## Requirements
 
-### Requirement: Atualização de scopes
-`update` SHALL levar os scopes indicados, ou todos os instalados, à versão da CLI executada, obtida do repositório oficial, junto com suas dependências. A fonte registrada no lock MUST NOT determinar de onde vem a atualização.
-
-#### Scenario: Atualização de versão
-- **WHEN** o usuário executa `update` com uma CLI mais nova
-- **THEN** arquivos intactos são atualizados e o lock registra a nova versão
-
-#### Scenario: Retorno a uma versão anterior
-- **WHEN** o usuário executa `update` com uma CLI anterior à versão instalada
-- **THEN** o plano mostra a transição e, confirmada, os scopes voltam àquela versão
-
-#### Scenario: Arquivo editado
-- **WHEN** um arquivo editado mudou no kit
-- **THEN** ele permanece e a versão nova é salva em `.zhinan/incoming/`
-
-#### Scenario: Dependência nova
-- **WHEN** a versão nova de um scope exige outro ainda não instalado
-- **THEN** o plano inclui a dependência
-
-#### Scenario: Scope não instalado
-- **WHEN** o usuário pede atualização de um scope ausente do lock
-- **THEN** a CLI termina com erro e sugere `install`
-
-#### Scenario: Scopes de fontes diferentes
-- **WHEN** os scopes instalados registram fontes diferentes entre si
-- **THEN** `update` traz todos do repositório oficial
-
 ### Requirement: Atualização com as garantias da instalação
-`update` SHALL exibir o plano, a fonte e as versões antes de aplicar, e MUST seguir as mesmas regras de confirmação, conflito, árvore suja, backup, restauração e validação da fonte usadas na instalação.
+`update` SHALL exibir o plano e as versões antes de aplicar, e MUST seguir as mesmas regras de confirmação, conflito, árvore suja, backup, restauração e validação do kit usadas na instalação.
 
 #### Scenario: Somente o plano
 - **WHEN** o usuário usa `update --plan`
@@ -54,21 +27,6 @@ Quando um arquivo instalado deixar de existir no kit, `update` SHALL removê-lo,
 #### Scenario: Retirado e editado
 - **WHEN** o arquivo retirado foi editado
 - **THEN** ele permanece, é listado e deixa de ser gerenciado
-
-### Requirement: Comparação com o kit
-`diff` SHALL mostrar, sem alterar o projeto, as diferenças entre cada arquivo e a versão em `incoming`, quando houver, ou a versão instalada, obtida da fonte e do commit registrados no lock.
-
-#### Scenario: Há versão nova pendente
-- **WHEN** existe versão em `.zhinan/incoming/` para um arquivo
-- **THEN** o diff compara o arquivo com ela
-
-#### Scenario: Sem diferenças
-- **WHEN** os arquivos são iguais
-- **THEN** a CLI informa que não há diferenças e termina com código zero
-
-#### Scenario: Fonte indisponível
-- **WHEN** a comparação exige a fonte e ela não pode ser obtida
-- **THEN** a CLI termina com erro
 
 ### Requirement: Remoção segura
 `remove` SHALL apagar somente arquivos instalados pela CLI cujo hash ainda é o registrado, com backup, após exibir o plano e obter confirmação ou `--yes`. Os demais MUST permanecer e ser listados.
@@ -110,29 +68,6 @@ Quando um arquivo instalado deixar de existir no kit, `update` SHALL removê-lo,
 #### Scenario: git ausente
 - **WHEN** o `git` não está instalado
 - **THEN** a CLI aponta a falta e termina com erro
-
-### Requirement: Renomeação apenas de maiúsculas
-Quando o kit renomear um arquivo mudando somente maiúsculas, `update` e `install` MUST NOT apagá-lo. O arquivo SHALL ficar com o nome novo se foi instalado pela CLI, preservando edições.
-
-#### Scenario: Arquivo intacto
-- **WHEN** `Foo.md` passa a ser `foo.md` no kit
-- **THEN** o projeto fica com `foo.md` na versão nova e o lock registra somente `foo.md`
-
-#### Scenario: Arquivo editado
-- **WHEN** o arquivo renomeado foi editado
-- **THEN** o conteúdo do usuário permanece sob o nome novo
-
-#### Scenario: Nome novo ocupado depois do plano
-- **WHEN** outro arquivo aparece com o nome novo antes da aplicação
-- **THEN** a aplicação falha sem substituí-lo
-
-#### Scenario: Outra fonte
-- **WHEN** a versão com o nome novo vem de outra fonte no `update`
-- **THEN** a renomeação vale da mesma forma
-
-#### Scenario: Falha na aplicação
-- **WHEN** a aplicação falha depois da renomeação
-- **THEN** o nome e o conteúdo anteriores são restaurados
 
 ### Requirement: Arquivos que mudam de scope
 Um arquivo que continua no kit, mas só em scopes fora da execução, SHALL permanecer registrado no scope atual, e a CLI MUST avisar qual scope instalar ou atualizar. Quando o novo dono for aplicado, o registro SHALL passar para ele.
@@ -201,29 +136,74 @@ A CLI MUST NOT informar como mantido no projeto um arquivo retirado que já não
 - **WHEN** o usuário edita `.zhinan/jira.json`
 - **THEN** `status` não mostra o scope `jira` como editado e `diff` não lista o arquivo
 
-### Requirement: Migração dos docs para .zhinan/docs
-`update` de uma instalação anterior, com os docs em `docs/standards`, SHALL instalar os docs em `.zhinan/docs/standards`, retirar do local antigo os arquivos intactos, com backup, e manter os editados, listando-os. O fragmento do `CLAUDE.md` MUST passar a apontar para o novo local quando `claude-md` estiver instalado.
+### Requirement: Atualização para a versão da CLI
+`update` SHALL levar os scopes indicados, ou todos os instalados, à versão do kit incluído na CLI executada, junto com suas dependências.
 
-#### Scenario: Docs antigos intactos
-- **WHEN** os arquivos em `docs/standards` não foram editados
-- **THEN** eles são copiados para o backup e removidos, e os novos aparecem em `.zhinan/docs/standards`
+#### Scenario: Atualização de versão
+- **WHEN** o usuário executa `update` com uma CLI mais nova
+- **THEN** arquivos intactos são atualizados e o lock registra a nova versão
 
-#### Scenario: Docs antigos editados
-- **WHEN** o usuário editou um arquivo em `docs/standards`
-- **THEN** ele permanece no local antigo, é listado como não mais gerenciado e a versão nova é instalada em `.zhinan/docs/standards`
+#### Scenario: Retorno a uma versão anterior
+- **WHEN** o usuário executa `update` com uma CLI anterior à versão instalada, capaz de ler o lock
+- **THEN** o plano mostra a transição e, confirmada, os scopes voltam àquela versão
 
-#### Scenario: Bloco do CLAUDE.md intacto
-- **WHEN** o bloco do `CLAUDE.md` não foi editado e `claude-md` está instalado
-- **THEN** o bloco é recomposto com a referência a `.zhinan/docs/standards/README.md`
+#### Scenario: Arquivo editado
+- **WHEN** um arquivo editado mudou no kit
+- **THEN** ele permanece e a versão nova é salva em `.zhinan/incoming/`
 
-#### Scenario: Bloco do CLAUDE.md editado
-- **WHEN** o usuário editou o bloco
-- **THEN** o bloco é preservado e a nova composição é salva em `.zhinan/incoming/`
+#### Scenario: Dependência nova
+- **WHEN** a versão nova de um scope exige outro ainda não instalado
+- **THEN** o plano inclui a dependência
 
-#### Scenario: Pasta antiga vazia
-- **WHEN** todos os arquivos de `docs/standards` foram retirados
-- **THEN** a CLI remove as pastas vazias que ela criou e não toca em outros arquivos de `docs/`
+#### Scenario: Scope não instalado
+- **WHEN** o usuário pede atualização de um scope ausente do lock
+- **THEN** a CLI termina com erro e sugere `install`
 
-#### Scenario: Migração em CI
-- **WHEN** não há terminal e o usuário usa `update --yes`
-- **THEN** a migração segue as mesmas regras sem fazer perguntas
+### Requirement: Comparação com o original instalado
+`diff` SHALL mostrar, sem alterar o projeto e sem acessar a rede, as diferenças entre cada arquivo e a versão em `incoming`, quando houver, ou a cópia do original instalado em `.zhinan/base/`.
+
+#### Scenario: Há versão nova pendente
+- **WHEN** existe versão em `.zhinan/incoming/` para um arquivo
+- **THEN** o diff compara o arquivo com ela
+
+#### Scenario: CLI mais nova que a instalação
+- **WHEN** o arquivo foi editado e a CLI executada é mais nova que a versão instalada
+- **THEN** o diff compara com a cópia do original instalado
+
+#### Scenario: Sem diferenças
+- **WHEN** os arquivos são iguais
+- **THEN** a CLI informa que não há diferenças e termina com código zero
+
+#### Scenario: Original indisponível
+- **WHEN** a cópia não existe ou não confere com o hash registrado
+- **THEN** a CLI termina com erro que informa o arquivo e a versão instalada
+
+### Requirement: Limpeza das cópias originais
+Depois de aplicar `install`, `update` ou `remove`, a CLI SHALL apagar de `.zhinan/base/` as cópias que o lock não usa mais e MUST manter as que outro registro ainda usa.
+
+#### Scenario: Remoção de um scope
+- **WHEN** `remove` retira um scope
+- **THEN** as cópias usadas somente por ele são apagadas
+
+#### Scenario: Conteúdo compartilhado
+- **WHEN** outro scope ainda registra o mesmo conteúdo
+- **THEN** a cópia permanece
+
+### Requirement: Renomeação somente de maiúsculas
+Quando o kit renomear um arquivo mudando somente maiúsculas, `update` e `install` MUST NOT apagá-lo. O arquivo SHALL ficar com o nome novo se foi instalado pela CLI, preservando edições.
+
+#### Scenario: Arquivo intacto
+- **WHEN** `Foo.md` passa a ser `foo.md` no kit
+- **THEN** o projeto fica com `foo.md` na versão nova e o lock registra somente `foo.md`
+
+#### Scenario: Arquivo editado
+- **WHEN** o arquivo renomeado foi editado
+- **THEN** o conteúdo do usuário permanece sob o nome novo
+
+#### Scenario: Nome novo ocupado depois do plano
+- **WHEN** outro arquivo aparece com o nome novo antes da aplicação
+- **THEN** a aplicação falha sem substituí-lo
+
+#### Scenario: Falha na aplicação
+- **WHEN** a aplicação falha depois da renomeação
+- **THEN** o nome e o conteúdo anteriores são restaurados

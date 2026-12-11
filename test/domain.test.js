@@ -135,9 +135,10 @@ test('destinos permitidos são aceitos', () => {
   }
 });
 
-test('o destino da configuração do usuário é um só', () => {
+test('os destinos da configuração do usuário são somente os do Jira e do git', () => {
   assert.equal(assertUserConfigDestination('.zhinan/jira.json'), '.zhinan/jira.json');
-  for (const path of ['.zhinan/outro.json', '.zhinan/docs/jira.json', 'jira.json', '../.zhinan/jira.json', '.ZHINAN/jira.json']) {
+  assert.equal(assertUserConfigDestination('.zhinan/git.json'), '.zhinan/git.json');
+  for (const path of ['.zhinan/outro.json', '.zhinan/docs/jira.json', 'jira.json', '.zhinan/gitlab.json', 'git.json', '.zhinan/GIT.json', '../.zhinan/jira.json', '.ZHINAN/jira.json']) {
     assert.throws(() => assertUserConfigDestination(path), PathError, path);
   }
 });

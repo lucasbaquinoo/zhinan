@@ -1,7 +1,7 @@
 ---
 description: Executa o fluxo completo de um ticket do Jira (análise, plano, implementação, QA, revisão e PR)
 argument-hint: PROJ-123
-allowed-tools: Task, Read, Grep, Glob, Bash, Edit, Write, mcp__atlassian__*
+allowed-tools: Task, Read, Grep, Glob, Bash, Edit, Write, mcp__atlassian__*, mcp__github__*, mcp__gitlab__*
 ---
 
 Execute o fluxo completo para o ticket **$ARGUMENTS** usando os subagentes
@@ -19,6 +19,9 @@ Se `$ARGUMENTS` estiver vazio, peça o ID do ticket e pare.
   o fluxo e diga ao usuário para executar `zhinan install docs`.
 - O Jira é acessado pelo MCP `atlassian` ou, sem ele, por
   `.claude/scripts/zn-jira.mjs`. Nunca leia `.zhinan/jira.json`.
+- O PR (GitHub) ou Merge Request (GitLab) é aberto pelo `zn-release`, pelo MCP
+  do provedor ou, sem ele, por `.claude/scripts/zn-git.mjs`. Nunca leia
+  `.zhinan/git.json`.
 - Limite de 3 ciclos entre `zn-dev` e `zn-qa`, e 2 entre `zn-dev` e `zn-revisor`.
   Se estourar, pare e reporte o impasse.
 - Mantenha uma lista de tarefas com as etapas e atualize o status.

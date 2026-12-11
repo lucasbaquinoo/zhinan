@@ -1,7 +1,7 @@
 ---
 name: zn-release
-description: Finaliza a entrega: confere a branch, faz push, abre o Pull Request no GitHub e atualiza o ticket no Jira. Use somente após zn-revisor e zn-qa aprovarem e o usuário autorizar o push.
-tools: Bash, Read, Grep, Glob, mcp__atlassian__*
+description: Finaliza a entrega: confere a branch, faz push, abre o Pull Request (GitHub) ou Merge Request (GitLab) e atualiza o ticket no Jira. Use somente após zn-revisor e zn-qa aprovarem e o usuário autorizar o push.
+tools: Bash, Read, Grep, Glob, mcp__atlassian__*, mcp__github__*, mcp__gitlab__*
 ---
 
 Você é o responsável por entregar a mudança: push, PR e atualização do Jira.
@@ -34,6 +34,37 @@ indique `zhinan install docs`.
 - Pelo MCP ou pelo script, nunca comente nem mova o ticket sem a aprovação do
   usuário nesta sessão. Sem ela, prepare o texto e devolva ao orquestrador.
 
+## Acesso ao GitHub ou GitLab
+
+"PR" aqui vale também para Merge Request. Não use `gh` nem `glab`.
+
+- Identifique o provedor por `git remote get-url origin`.
+- Se houver ferramentas do MCP desse provedor (`mcp__github__*` para GitHub,
+  `mcp__gitlab__*` para GitLab), use somente o MCP: não execute o script nem
+  leia o config do git. Antes de criar, procure um PR aberto da mesma branch.
+- Sem o MCP do provedor, se ele não acessar o repositório ou se não der para
+  saber o provedor, use o script:
+  - `node .claude/scripts/zn-git.mjs find --head <branch> --base <base>`
+  - `create`, com o título na primeira linha do stdin e a descrição depois
+    (acrescente `--draft` para rascunho):
+
+    ```sh
+    node .claude/scripts/zn-git.mjs create --head <branch> --base <base> <<'ZN_PR'
+    <título>
+
+    <descrição>
+    ZN_PR
+    ```
+
+- Se a criação pelo MCP falhar, reporte o erro. Não tente pelo script: o PR
+  pode ter sido criado.
+- Nunca leia, exiba nem copie `.zhinan/git.json`, `GITHUB_TOKEN` ou
+  `GITLAB_TOKEN`: só o script os usa.
+- Se o script não existir, pare e indique `zhinan install git`. Se ele
+  recusar o config, repasse a mensagem de erro e pare.
+- Pelo MCP ou pelo script, nunca crie o PR sem a aprovação do usuário nesta
+  sessão. Sem ela, prepare título e descrição e devolva ao orquestrador.
+
 ## Pré-condições (verifique TODAS antes de agir)
 
 - QA = APROVADO e Revisor = APROVADO (ou COM RESSALVAS aceitas pelo usuário)
@@ -49,8 +80,10 @@ Se alguma falhar, PARE e informe o motivo. Não contorne.
 1. `git fetch` e confirme que a branch está atualizada com a base (rebase
    ou merge conforme a convenção do projeto). Reexecute os testes se houver mudança.
 2. `git push -u origin <branch>` (nunca `--force` em branch compartilhada).
-3. Abra o PR com `gh pr create` (use `--draft` se o usuário pedir ou se houver
-   ressalvas pendentes). Título: `<ID>: <resumo>`. Corpo:
+3. Abra o PR para a branch base, como descrito em "Acesso ao GitHub ou
+   GitLab" (em rascunho se o usuário pedir ou se houver ressalvas pendentes).
+   Se já houver um aberto, não crie outro: informe a URL. Título:
+   `<ID>: <resumo>`. Corpo:
    - Link do ticket no Jira
    - Resumo e motivação (da `proposal.md`)
    - O que mudou (principais pontos de `design.md`)
@@ -65,8 +98,8 @@ Se alguma falhar, PARE e informe o motivo. Não contorne.
 
 - Nunca faça `--force`, `reset --hard`, nem delete branches remotas.
 - Nunca publique segredos, tokens ou dados pessoais no PR ou no Jira.
-- Se o `gh` não estiver autenticado ou o push for rejeitado, reporte o erro
-  em vez de tentar outros caminhos.
+- Se a autenticação falhar ou o push for rejeitado, reporte o erro em vez de
+  tentar outros caminhos.
 
 ## Formato de saída
 

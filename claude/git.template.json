@@ -1,0 +1,5 @@
+{
+  "provider": "<github ou gitlab>",
+  "url": "<https://github.com ou https://gitlab.sua-empresa.com>",
+  "token": "<token-de-acesso>"
+}
